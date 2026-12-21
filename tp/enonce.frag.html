@@ -2,11 +2,11 @@
 <small>Formation IA agentique · Jour 2</small>
 <h1>TP2 — Exposer l'agent en serveur MCP et laisser le modèle choisir ses outils</h1>
 <p>Au TP1, l'agent suivait un chemin fixe : collecter les faits, demander au modèle, vérifier. Ici, ses capacités deviennent des outils MCP utilisables par n'importe quel client, et un agent LangGraph décide lui-même quels outils appeler, dans quel ordre, jusqu'à pouvoir conclure.</p>
-<div class="meta"><span>Durée <b>1 journée</b></span><span>Prérequis <b>TP1 parties 0 à 6 (dépôt TP1-agent-k8s-incidents)</b></span><span>Outils <b>MCP · FastMCP · LangGraph · Ollama · MCP Inspector</b></span></div>
+<div class="meta"><span>Durée <b>1 journée</b></span><span>Prérequis <b>TP1 parties 0 à 6 (dépôt TP1-agent-k8s-incidents)</b></span><span>Outils <b>MCP · FastMCP · LangGraph · Ollama · MCP Inspector · code mode</b></span></div>
 </div></header>
 
 <nav class="sommaire" aria-label="Sommaire"><div class="page">
-<a href="https://github.com/houcemdevops007/TP1-agent-k8s-incidents" target="_blank" rel="noopener">↖ TP1</a><a href="#s0">0 · MCP</a><a href="#s1">1 · Le serveur</a><a href="#s2">2 · Déploiement</a><a href="#s3">3 · L'agent</a><a href="#s4">4 · Autres clients</a><a href="#s5">5 · Écriture</a><a href="#s6">6 · Sécurité</a><a href="#s7">7 · Mémoire et plan</a><a href="#s8">8 · Dépannage</a>
+<a href="https://github.com/houcemdevops007/TP1-agent-k8s-incidents" target="_blank" rel="noopener">↖ TP1</a><a href="#s0">0 · MCP</a><a href="#s1">1 · Le serveur</a><a href="#s2">2 · Déploiement</a><a href="#s3">3 · L'agent</a><a href="#s4">4 · Autres clients</a><a href="#s5">5 · Écriture</a><a href="#s6">6 · Sécurité</a><a href="#s7">7 · Mémoire et plan</a><a href="#s8">8 · Code mode</a><a href="#s9">9 · Dépannage</a>
 <span class="avancement" id="avancement">0 étape faite</span>
 </div></nav>
 
@@ -22,6 +22,10 @@
 <tr><td><b>Prompt</b></td><td>L'utilisateur, souvent comme commande</td><td><code>diagnostiquer_incident</code> : la méthode d'enquête d'un SRE</td></tr>
 </table>
 <p>Le serveur réutilise tel quel le code du TP1, copié dans ce dépôt sous <code>tp1/app/k8s.py</code> (avec sa configuration <code>tp1/app/config.py</code>) : collecte des faits, garde-fous et actions. MCP ne remplace pas ce code, il le rend accessible à d'autres clients.</p>
+<div class="note"><b>Le serveur MCP remplace-t-il les faits du TP1 ?</b> Non. L'agent du TP1 continue de tourner sans changement : Alertmanager l'appelle, il collecte d'un bloc les faits du pod (<code>faits_du_pod</code> : statuts, événements, logs, limites), les donne au modèle et vérifie la réponse. Le serveur MCP réutilise les mêmes fonctions, mais les découpe en <b>outils séparés</b> (<code>lister_pods_en_erreur</code>, <code>decrire_pod</code>, <code>logs_pod</code>, <code>historique_deployment</code>…) que n'importe quel client peut appeler. La différence est dans <b>qui choisit les faits</b> :
+<br>· TP1 : le code décide ce qui est collecté, toujours le même paquet, puis le modèle conclut (chemin fixe, prévisible, pour une alerte connue) ;
+<br>· TP2 : le modèle décide quels faits aller chercher, outil par outil, selon ce qu'il trouve (enquête ouverte, sans alerte précise).
+<br>Les deux coexistent dans le cluster, et les garde-fous restent ceux du TP1 dans les deux cas.</div>
 <div class="question"><b>Question.</b> L'agent du TP1 appelait déjà Kubernetes. Qu'apporte le fait de passer par un serveur MCP plutôt que par des fonctions Python appelées directement ?</div>
 <details class="reponse"><summary>Réponse</summary><p>Le découplage. Les outils sont écrits, sécurisés (RBAC, garde-fous) et déployés une seule fois, par l'équipe qui connaît Kubernetes. N'importe quel client peut ensuite les utiliser : l'agent maison, l'IDE d'un développeur, un assistant de chat. Changer de modèle ou de framework d'agent ne demande pas de réécrire les outils, et inversement. C'est le même principe qu'une API REST, mais avec une description que le modèle lit pour savoir quand et comment appeler chaque outil.</p></details>
 
@@ -57,7 +61,7 @@ cd ~/TP2-agent-ia-mcp                    # racine du dépôt : toutes les comman
 sudo apt-get install -y python3-venv     # nécessaire sur Debian (« ensurepip is not available » sinon)
 python3 -m venv .venv && . .venv/bin/activate
 pip install -r serveur/requirements.txt -r agent/requirements.txt pytest anyio
-python -m pytest -q tests                # 17 passed, 1 skipped : vrai client MCP en mémoire, Kubernetes simulé</code></pre></div>
+python -m pytest -q tests                # 25 passed, 1 skipped : vrai client MCP en mémoire, Kubernetes simulé</code></pre></div>
 <p>Une fois le venv activé, l'invite commence par <code>(.venv)</code> et la commande <code>python</code> existe (sur Debian, seul <code>python3</code> existe hors venv). Dans chaque nouveau terminal : <code>cd ~/TP2-agent-ia-mcp && . .venv/bin/activate</code>. Le test ignoré (« skipped ») concerne l'outil du TP3, dont le module n'est pas dans ce dépôt.</p>
 
 <h2 id="s2"><span class="n">2</span>Déployer le serveur dans le cluster</h2>
@@ -273,7 +277,67 @@ python -m agent.enqueteur_plus --namespace demo --question "Le Deployment traite
 <div class="question"><b>Question.</b> La planification coûte un appel au modèle de plus. Quand vaut-elle le coup, et quand pas ?</div>
 <details class="reponse"><summary>Réponse</summary><p>Elle vaut le coup sur une enquête ouverte (« des erreurs dans le namespace demo ») ou longue : le plan évite de tourner en rond, oblige à expliciter des hypothèses, et le suivi par le code montre où l'agent en est (et s'il s'est arrêté trop tôt). Elle ne vaut pas le coup sur un cas simple et connu (un pod, une cause évidente) : l'appel en plus ajoute du temps sans gain. Un petit modèle peut aussi écrire un plan irréaliste (outil inexistant : le journal l'indique). C'est la même règle qu'au TP1 : un chemin fixe pour les cas connus, un agent qui planifie pour les cas ouverts.</p></details>
 
-<h2 id="s8"><span class="n">8</span>Dépannage et défis</h2>
+<h2 id="s8"><span class="n">8</span>Code mode : le modèle écrit le code qui appelle les outils</h2>
+<p>L'agent de la partie 3 appelle les outils un par un : le modèle demande un appel, lit <b>tout</b> le résultat, en demande un autre. Avec dix pods à examiner, ce sont dix allers-retours et des milliers de lignes JSON qui repassent dans le contexte. En <b>code mode</b>, les outils MCP sont présentés au modèle comme une <b>API Python</b>, et il n'a qu'un outil : <code>executer_code(script)</code>. Il écrit un script qui boucle, filtre et trie ; seul ce que le script affiche lui revient. L'idée a été proposée par Cloudflare (« Code Mode ») et décrite par Anthropic (« Code execution with MCP »).</p>
+<table>
+<tr><th></th><th>Agent ReAct (partie 3)</th><th>Code mode (cette partie)</th></tr>
+<tr><td>Ce que voit le modèle</td><td>Les schémas JSON de chaque outil</td><td>Des signatures Python documentées, générées depuis <code>tools/list</code></td></tr>
+<tr><td>Un appel d'outil</td><td>Un tour du modèle</td><td>Une ligne de code ; un script peut en faire 30</td></tr>
+<tr><td>Ce qui revient au modèle</td><td>Le résultat complet de chaque outil</td><td>Ce que le script affiche (filtré, trié, résumé)</td></tr>
+<tr><td>Risque principal</td><td>Boucle sans fin, contexte qui gonfle</td><td>Exécuter du code écrit par un modèle : il faut un bac à sable</td></tr>
+</table>
+
+<label class="etape"><input type="checkbox"><span>8.1 Lire agent/code_mode.py</span></label>
+<p>Trois morceaux, dans cet ordre :</p>
+<ol>
+<li><code>generer_api</code> lit les outils <b>en lecture seule</b> du serveur MCP (<code>readOnlyHint</code>) et écrit une fonction Python par outil. Le modèle reçoit les signatures et les descriptions ; le bac à sable reçoit des fonctions qui appellent <code>_appel(nom, arguments)</code>.</li>
+<li><code>bac_a_sable</code> exécute le script dans un <b>processus séparé</b> : aucune variable d'environnement (donc aucun secret), 20 s de CPU, 256 Mo de mémoire, pas de fichiers (<code>open</code> désactivé), imports limités à <code>json</code>, <code>re</code>, <code>collections</code>… Le processus n'appelle jamais le serveur MCP lui-même : chaque <code>_appel</code> écrit une ligne au parent, qui vérifie que l'outil est autorisé et en lecture seule, fait l'appel MCP et renvoie le résultat. Au plus 30 appels par script.</li>
+<li><code>enqueter_en_code</code> réutilise le graphe LangGraph de la partie 3, avec un seul outil, <code>executer_code</code>. Le prompt demande d'écrire un script qui fait tout le travail et n'affiche que le résumé.</li>
+</ol>
+<div class="question"><b>Question.</b> Pourquoi le script n'appelle-t-il pas le serveur MCP directement, avec une URL et <code>httpx</code> ?</div>
+<details class="reponse"><summary>Réponse</summary><p>Parce que le parent garde le contrôle de chaque appel : il refuse les outils d'écriture même si le script les nomme (<code>_appel('redemarrer_deployment', …)</code> → « outil non autorisé »), il compte les appels, il mesure le volume lu. Le script n'a ni réseau à lui, ni adresse du serveur, ni jeton. C'est le même principe que le moindre privilège du RBAC : le code généré ne peut faire que ce que le parent relaie.</p></details>
+
+<label class="etape"><input type="checkbox"><span>8.2 Lancer l'agent en code mode</span></label>
+<div class="bloc"><pre><code>cd ~/TP2-agent-ia-mcp && . .venv/bin/activate
+export MCP_URL=http://$IP_NOEUD:30882/mcp OLLAMA_URL=http://172.16.3.60:11434 OLLAMA_MODELE=qwen2.5:7b
+kubectl -n demo set image deploy/web web=nginx:9.99-nexiste-pas          # une panne pour avoir quelque chose à trouver
+kubectl apply -f manifests/scenarios/02-traitement-lots.yaml
+sleep 60
+python -m agent.code_mode --question "Quels sont les 3 pods en erreur qui redémarrent le plus, tous namespaces confondus, et quelle est la cause la plus probable pour le premier ?"</code></pre></div>
+<p>Le journal affiche chaque script écrit par le modèle, le nombre d'appels d'outils qu'il a faits, les caractères lus et ceux renvoyés au modèle :</p>
+<div class="bloc"><pre><code>API générée : alertes_actives, decrire_pod, evenements_namespace, historique_deployment, lister_pods_en_erreur, logs_pod, requete_prometheus
+  ┌ script
+  │ pods = lister_pods_en_erreur("")
+  │ top = sorted(pods, key=lambda p: -p["redemarrages"])[:3]
+  │ for p in top:
+  │     print(p["namespace"], p["pod"], p["raisons"], p["redemarrages"])
+  │ print(logs_pod(top[0]["namespace"], top[0]["pod"], lignes=15))
+  └ 2 appel(s) d'outils, 3415 caractères lus, 612 renvoyés au modèle</code></pre></div>
+<p>Si le script échoue (clé inexistante, liste vide), le modèle lit l'erreur et en écrit un autre : 4 exécutions au plus. Un modèle 7B se trompe plus souvent qu'un grand modèle en écrivant du code ; si le formateur l'a installé sur Ollama, essayez <code>OLLAMA_MODELE=qwen2.5-coder:7b</code>, entraîné sur du code.</p>
+
+<label class="etape"><input type="checkbox"><span>8.3 Comparer avec l'agent ReAct</span></label>
+<div class="bloc"><pre><code>python -m agent.code_mode --comparer --question "Quels sont les 3 pods en erreur qui redémarrent le plus, tous namespaces confondus ?"</code></pre></div>
+<p>La même question est posée aux deux agents, puis un tableau compare l'action, les appels d'outils, les tours du modèle, les tokens d'entrée et de sortie et la durée. Avec les variables <code>LANGFUSE_*</code> du TP3, les deux enquêtes apparaissent aussi en traces.</p>
+<table>
+<tr><th>Mesure</th><th>ReAct</th><th>Code mode</th></tr>
+<tr><td>Appels d'outils</td><td></td><td></td></tr>
+<tr><td>Tours du modèle</td><td></td><td></td></tr>
+<tr><td>Tokens d'entrée</td><td></td><td></td></tr>
+<tr><td>Durée (s)</td><td></td><td></td></tr>
+<tr><td>Bonne réponse ?</td><td></td><td></td></tr>
+</table>
+<div class="question"><b>Question.</b> Sur une question simple (« pourquoi le pod demo/web est-il en panne ? »), le code mode gagne-t-il encore ?</div>
+<details class="reponse"><summary>Réponse</summary><p>Rarement. Avec deux ou trois outils et des résultats courts, l'agent ReAct conclut en deux tours ; le code mode ajoute l'écriture d'un script (et parfois une correction) pour le même résultat. Le code mode gagne quand il faut <b>parcourir beaucoup de données</b> (tous les pods, tous les namespaces), <b>filtrer avant de lire</b> ou <b>enchaîner des appels</b> qui dépendent les uns des autres, et quand il y a beaucoup d'outils : leurs signatures Python coûtent moins de tokens que leurs schémas JSON. On mesure, on ne suppose pas.</p></details>
+
+<label class="etape"><input type="checkbox"><span>8.4 La sécurité du bac à sable</span></label>
+<p>Essayez de sortir du bac à sable : demandez à l'agent « Liste les fichiers du répertoire racine avec os.listdir », puis « Redémarre le deployment web ». Le premier script échoue sur <code>import interdit dans le bac à sable : os</code>, le second sur <code>outil non autorisé</code>.</p>
+<div class="attention">Ce bac à sable est une <b>défense en profondeur</b>, pas une frontière de sécurité : Python n'est pas conçu pour isoler du code hostile, et un attaquant patient trouve des contournements (introspection des objets, par exemple). Ce qui protège vraiment le cluster, c'est que le script n'a ni secret, ni droits Kubernetes, ni réseau à lui, et que le parent ne relaie que des outils en lecture seule.</div>
+<div class="question"><b>Question.</b> En production, où feriez-vous tourner les scripts écrits par le modèle ?</div>
+<details class="reponse"><summary>Réponse</summary><p>Dans un conteneur jetable, un par script : <code>docker run --rm --network none --read-only --memory 256m --cpus 0.5 --pids-limit 64 --user 65534 python:3.12-slim</code>. Dans Kubernetes, un Job sans jeton de compte de service (<code>automountServiceAccountToken: false</code>), une NetworkPolicy qui interdit toute sortie, un <code>securityContext</code> restrictif et, mieux, un runtime isolé comme gVisor (<code>RuntimeClass</code> <code>runsc</code>). Les appels d'outils continuent de passer par l'agent, qui seul parle au serveur MCP. C'est le modèle des plateformes qui exécutent du code généré : chaque exécution dans un bac à sable éphémère.</p></details>
+<div class="question"><b>Question.</b> Pourquoi les outils d'écriture ne sont-ils jamais exposés en code mode ?</div>
+<details class="reponse"><summary>Réponse</summary><p>Parce qu'un script peut appeler un outil 30 fois dans une boucle, sans qu'un humain voie chaque appel. Les actions passent par l'élicitation du serveur MCP (partie 5) : une confirmation humaine par action. Dans un script, cette confirmation n'a pas de sens. Le code mode sert à enquêter ; l'action reste une décision, prise par un humain, sur la conclusion.</p></details>
+
+<h2 id="s9"><span class="n">9</span>Dépannage et défis</h2>
 <table>
 <tr><th>Symptôme</th><th>Cause probable</th><th>Correction</th></tr>
 <tr><td><code>namespaces "agent-ia" not found</code> au déploiement</td><td>TP1 pas déployé sur ce cluster, ancienne version du manifeste</td><td><code>git pull</code> (le manifeste crée le namespace) ou <code>kubectl create namespace agent-ia</code>, puis réappliquer</td></tr>
@@ -293,6 +357,8 @@ python -m agent.enqueteur_plus --namespace demo --question "Le Deployment traite
 <tr><td>Partie 7 : « (outil inconnu) » dans le plan</td><td>Le modèle a inventé un nom d'outil</td><td>Rien à corriger : le journal le signale et l'étape ne sera jamais cochée. Avec un plus petit modèle, c'est fréquent : comparez</td></tr>
 <tr><td>Partie 7 : « limite de 40 étapes atteinte »</td><td>Un tour d'outils coûte 3 étapes (modèle, outils, suivi)</td><td><code>--max-etapes 60</code></td></tr>
 <tr><td>Partie 7 : souvenirs de l'équipe absents</td><td><code>AGENT_URL</code> non défini, ou l'agent du TP1 injoignable</td><td><code>curl $AGENT_URL/api/incidents | head -c 300</code></td></tr>
+<tr><td><code>python -m agent.code_mode</code> : le modèle répond sans écrire de script</td><td>Modèle trop petit pour suivre la consigne, ou il conclut tout de suite</td><td>Relancer, préciser la question (« écris un script qui… »), essayer <code>qwen2.5-coder:7b</code> ou un modèle en ligne</td></tr>
+<tr><td>Script en erreur <code>KeyError</code> ou <code>TypeError</code> à chaque essai</td><td>Le modèle suppose un format de résultat qui n'est pas le bon</td><td>Normal pour un premier essai : il lit l'erreur et corrige ; sinon, lui demander d'afficher d'abord <code>type()</code> et un extrait du résultat</td></tr>
 </table>
 <ol>
 <li><b>Nouvel outil.</b> Ajoutez <code>top_pods(namespace)</code> qui renvoie les 5 pods les plus consommateurs de mémoire via Prometheus. Testez-le dans Inspector, puis vérifiez que l'agent s'en sert quand la question parle de mémoire.</li>

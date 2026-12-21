@@ -108,8 +108,17 @@ async def enqueter(session, modele, consigne: str, max_etapes: int = 20, rappels
     if limite_atteinte:
         conclusion["_limite_atteinte"] = True
     conclusion["_appels_outils"] = appels
+    conclusion.update(couts(etat_final["messages"]))
     conclusion["_duree_s"] = round(time.time() - debut, 1)
     return conclusion
+
+
+def couts(messages) -> dict:
+    """Tours du modèle et tokens consommés (usage_metadata des réponses ; 0 si le moteur ne le fournit pas)."""
+    reponses = [m for m in messages if isinstance(m, AIMessage)]
+    return {"_tours": len(reponses),
+            "_tokens": {"entree": sum((m.usage_metadata or {}).get("input_tokens", 0) for m in reponses),
+                        "sortie": sum((m.usage_metadata or {}).get("output_tokens", 0) for m in reponses)}}
 
 
 def modele_ollama():
