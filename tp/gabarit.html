@@ -1,0 +1,98 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>TP2 — MCP et agent outillé</title>
+<style>
+:root{--fond:#f6f7f4;--papier:#fff;--encre:#1d2521;--doux:#5b6660;--trait:#dfe3dc;--vert:#0b6e4f;--vert-clair:#e3f1ea;--rouge:#b42318;--rouge-clair:#fdecea;--ambre:#9a6700;--ambre-clair:#fff4d6;--code:#16201b}
+*{box-sizing:border-box}
+html{scroll-behavior:smooth}
+body{margin:0;background:var(--fond);color:var(--encre);font:16px/1.6 "Source Sans 3","Segoe UI",system-ui,sans-serif}
+header.tete{background:var(--code);color:#e8efe9;padding:48px 24px 40px}
+.tete .cadre,.page{max-width:900px;margin:0 auto}
+.tete small{color:#8fd3b3;font-weight:600;letter-spacing:.02em}
+.tete h1{font-size:2.3rem;line-height:1.15;margin:.3em 0 .4em}
+.tete p{max-width:68ch;color:#c4d0c8;margin:0}
+.meta{display:flex;gap:18px;flex-wrap:wrap;margin-top:22px;color:#c4d0c8;font-size:.95rem}
+.meta b{color:#fff}
+nav.sommaire{position:sticky;top:0;z-index:5;background:var(--papier);border-bottom:1px solid var(--trait)}
+nav.sommaire .page{display:flex;gap:4px;overflow-x:auto;padding:8px 24px;align-items:center}
+nav.sommaire a{white-space:nowrap;color:var(--doux);text-decoration:none;padding:4px 10px;border-radius:4px;font-size:.92rem}
+nav.sommaire a:hover,nav.sommaire a:focus-visible{background:var(--vert-clair);color:var(--vert)}
+.avancement{margin-left:auto;font-size:.85rem;color:var(--doux);white-space:nowrap;padding-left:12px}
+.page{padding:8px 24px 80px}
+h2,h3{scroll-margin-top:56px}
+h2{font-size:1.6rem;margin:2.4em 0 .5em;padding-top:.6em;border-top:2px solid var(--encre);display:flex;gap:.5em;align-items:baseline}
+h2 .n{font-variant-numeric:tabular-nums;color:var(--vert)}
+h3{font-size:1.15rem;margin:1.8em 0 .4em}
+p,li{max-width:74ch}
+code{font-family:"JetBrains Mono",ui-monospace,Menlo,Consolas,monospace;font-size:.88em;background:#eceee8;padding:.1em .35em;border-radius:3px}
+.bloc{position:relative;margin:12px 0 18px}
+pre{margin:0;background:var(--code);color:#dbe7df;padding:16px 18px;border-radius:6px;overflow-x:auto;font:13.5px/1.55 "JetBrains Mono",ui-monospace,Menlo,Consolas,monospace}
+pre code{background:none;padding:0;font-size:inherit;color:inherit}
+.copier{position:absolute;top:8px;right:8px;background:#2c3a33;color:#dbe7df;border:0;border-radius:4px;padding:4px 10px;font-size:.8rem;cursor:pointer}
+.copier:hover,.copier:focus-visible{background:var(--vert);outline:none}
+.etape{display:flex;gap:10px;align-items:flex-start;margin:22px 0 4px;font-weight:600}
+.etape input{width:18px;height:18px;margin-top:4px;accent-color:var(--vert);flex:none}
+.etape.fait span{color:var(--doux);text-decoration:line-through}
+.note,.attention,.question{border-left:4px solid var(--vert);background:var(--vert-clair);padding:12px 16px;margin:16px 0;border-radius:0 4px 4px 0}
+.attention{border-color:var(--ambre);background:var(--ambre-clair)}
+.question{border-color:var(--encre);background:var(--papier)}
+details.reponse{margin:-8px 0 16px;padding:0 16px 8px;background:var(--papier);border-left:4px solid var(--encre)}
+details.reponse summary{cursor:pointer;color:var(--vert);font-weight:600}
+table{border-collapse:collapse;width:100%;margin:14px 0;background:var(--papier);font-size:.95rem}
+th,td{text-align:left;vertical-align:top;padding:8px 10px;border-bottom:1px solid var(--trait)}
+th{background:#eef0eb}
+.schema{background:var(--papier);border:1px solid var(--trait);border-radius:6px;padding:16px;overflow-x:auto}
+.schema pre{background:none;color:var(--encre);padding:0}
+figure.schema{margin:16px 0;padding:8px}
+figure.schema img{display:block;width:100%;height:auto}
+details.fichier{margin:10px 0 18px;border:1px solid var(--trait);border-radius:6px;background:var(--papier)}
+details.fichier summary{cursor:pointer;padding:12px 16px;font-weight:600;font-family:"JetBrains Mono",ui-monospace,Menlo,Consolas,monospace;font-size:.95rem}
+details.fichier summary span{font-family:"Source Sans 3","Segoe UI",system-ui,sans-serif;font-weight:400;color:var(--doux)}
+details.fichier[open] summary{border-bottom:1px solid var(--trait)}
+details.fichier .contenu{padding:4px 16px 16px}
+.role{background:var(--vert-clair);padding:10px 14px;border-radius:4px}
+.morceau{margin:22px 0 0;padding-top:14px;border-top:1px dashed var(--trait)}
+.morceau:first-of-type{border-top:0}
+.lignes{font-size:.82rem;color:var(--doux);font-variant-numeric:tabular-nums;margin-bottom:4px}
+.morceau .bloc{margin:0 0 10px}
+.explication p:first-child{margin-top:0}
+.explication pre{background:#eef0eb;color:var(--encre);padding:10px 12px;font-size:12.5px}
+.rappels{background:var(--papier);border:1px solid var(--trait);border-radius:6px;padding:4px 16px 8px;margin:16px 0}
+.rappels h4{margin:12px 0 0;font-size:1rem}
+.signature{margin-top:60px;padding-top:16px;border-top:1px solid var(--trait);color:var(--doux);font-size:.92rem}
+:focus-visible{outline:2px solid var(--vert);outline-offset:2px}
+@media (max-width:600px){.tete h1{font-size:1.7rem}h2{font-size:1.35rem}}
+@media print{nav.sommaire,.copier{display:none}details.fichier{break-inside:avoid}}
+</style>
+</head>
+<body>
+{{corps}}
+
+<script>
+(function(){
+  var cases=[].slice.call(document.querySelectorAll('.etape input'));
+  var cle='tp2-agent-ia-mcp';
+  var etat={};
+  try{etat=JSON.parse(localStorage.getItem(cle)||'{}')}catch(e){}
+  function maj(){
+    var n=0;cases.forEach(function(c){c.parentNode.classList.toggle('fait',c.checked);if(c.checked)n++});
+    document.getElementById('avancement').textContent=n+' / '+cases.length+' étapes faites';
+  }
+  cases.forEach(function(c,i){c.checked=!!etat[i];c.addEventListener('change',function(){etat[i]=c.checked;try{localStorage.setItem(cle,JSON.stringify(etat))}catch(e){}maj()})});
+  maj();
+  document.querySelectorAll('.bloc').forEach(function(b){
+    var bt=document.createElement('button');bt.className='copier';bt.type='button';bt.textContent='Copier';
+    bt.addEventListener('click',function(){
+      var t=b.querySelector('pre').innerText;
+      var fini=function(){bt.textContent='Copié';setTimeout(function(){bt.textContent='Copier'},1500)};
+      if(navigator.clipboard){navigator.clipboard.writeText(t).then(fini,fini)}else{fini()}
+    });
+    b.appendChild(bt);
+  });
+})();
+</script>
+</body>
+</html>
