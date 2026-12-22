@@ -11,8 +11,9 @@ Prérequis : le TP1 déployé sur le cluster, au moins les parties 0 à 6
 ([TP1-agent-k8s-incidents](https://github.com/houcemdevops007/TP1-agent-k8s-incidents)) : Prometheus,
 Alertmanager, Mailpit, l'agent et le namespace `agent-ia`, le secret `harbor`, Ollama sur le lab.
 
-Les capacités de l'agent du TP1 deviennent des outils MCP, utilisables par n'importe quel client ;
-un agent LangGraph choisit lui-même quels outils appeler pour enquêter.
+C'est le même agent qu'au TP1, avec une capacité de plus : quand une alerte arrive, il choisit lui-même les outils
+d'un serveur MCP pour enquêter (boucle LangGraph), puis propose une action comme avant. Le module est dans le dépôt
+du TP1 (`agent/app/enquete.py`) et s'active dans la console (énoncé, partie 3.2).
 
 ```
 agent LangGraph + Ollama ─┐
@@ -24,7 +25,7 @@ VS Code, Claude Desktop ──┘      (NodePort 30882)        (code du TP1 : tp
 |---|---|
 | `serveur/` | Serveur MCP (FastMCP) : outils de lecture, outils d'écriture avec garde-fous et confirmation humaine, ressource, prompt ; Dockerfile |
 | `tp1/app/` | Code du TP1 réutilisé par le serveur : collecte des faits, garde-fous, actions (`k8s.py`, `config.py`) |
-| `agent/` | Agent enquêteur LangGraph (`enqueteur.py`), version avec mémoire longue et plan (`enqueteur_plus.py`, `memoire.py`), agent en code mode avec son bac à sable (`code_mode.py`), service pour la console du TP1 (`service.py`, `Dockerfile`, partie 8.5) |
+| `agent/` | La boucle LangGraph seule, pour l'apprendre dans le terminal (`enqueteur.py`), version avec mémoire longue et plan (`enqueteur_plus.py`, `memoire.py`), agent en code mode avec son bac à sable (`code_mode.py`), service pour la console du TP1 (`service.py`, `Dockerfile`, partie 8.5) |
 | `clients/` | Configuration MCP pour VS Code et Claude Desktop |
 | `corrections/` | Corrigés des défis : outil `top_pods`, comparaison de modèles, point de validation humaine |
 | `manifests/serveur-mcp.yaml` | Namespace, RBAC, ConfigMap, Deployment et Service (NodePort 30882) du serveur MCP |

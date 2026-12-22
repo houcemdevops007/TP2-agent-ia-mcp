@@ -45,7 +45,14 @@ FICHIER_REGLAGES = os.environ.get("FICHIER_REGLAGES", "/etc/agent/reglages.json"
 # Secrets (clé d'API du LLM, mot de passe SMTP) : un fichier par clé, monté depuis le Secret agent-ia-secrets
 # (écrit par la console, page Paramètres). À défaut, variable d'environnement.
 DOSSIER_SECRETS = os.environ.get("DOSSIER_SECRETS", "/etc/agent-secrets")
-SECRETS = {"llm_cle": "LLM_CLE_API", "smtp_mot_de_passe": "SMTP_MOT_DE_PASSE"}
+SECRETS = {"llm_cle": "LLM_CLE_API", "smtp_mot_de_passe": "SMTP_MOT_DE_PASSE", "rag_mot_de_passe": "RAG_MOT_DE_PASSE"}
+# RAG du TP3 : la connexion vient de la carte RAG de la console (page Intégrations), montée à côté des réglages
+FICHIER_INTEGRATIONS = os.environ.get("FICHIER_INTEGRATIONS", "/etc/agent/integrations.json")
+RAG_DEFAUTS = {"hote": "pgvector.agent-ia.svc", "port": "5432", "base": "rag", "utilisateur": "rag",
+               "modele_embedding": "nomic-embed-text", "ollama_url": ""}
+# MCP du TP2 : l'adresse vient de la carte MCP de la même page ; durée maximale d'une enquête
+MCP_URL = os.environ.get("MCP_URL", "http://mcp-k8s.agent-ia.svc:8080/mcp")
+MCP_DUREE_MAX_S = _int("MCP_DUREE_MAX_S", 900)
 # Approbation depuis la console : jeton partagé par l'agent et la console (vide = désactivée)
 JETON_CONSOLE = os.environ.get("CONSOLE_JETON", "")
 
@@ -81,6 +88,12 @@ def reglages() -> dict:
         "smtp_utilisateur": SMTP_UTILISATEUR,
         "mail_expediteur": MAIL_EXPEDITEUR,
         "mail_destinataire": MAIL_DESTINATAIRE,
+        # TP2 : enquêter avec les outils MCP avant de diagnostiquer
+        "mcp_actif": os.environ.get("MCP_ACTIF", "non").lower() in ("1", "true", "oui"),
+        "mcp_tours": _int("MCP_TOURS", 5),
+        # TP3 : chercher les runbooks avant de diagnostiquer
+        "rag_actif": os.environ.get("RAG_ACTIF", "non").lower() in ("1", "true", "oui"),
+        "rag_nombre": _int("RAG_NOMBRE", 3),
     }
     try:
         with open(FICHIER_REGLAGES, encoding="utf-8") as f:
@@ -89,3 +102,22 @@ def reglages() -> dict:
     except (OSError, ValueError):
         pass  # pas de fichier (partie 9 pas encore faite) ou fichier illisible : valeurs par défaut
     return r
+
+
+def _carte(nom: str) -> dict:
+    """Ce qui a été saisi dans une carte de la page Intégrations (vide si rien, ou si la console n'est pas déployée)."""
+    try:
+        with open(FICHIER_INTEGRATIONS, encoding="utf-8") as f:
+            return json.load(f).get(nom) or {}
+    except (OSError, ValueError):
+        return {}
+
+
+def adresse_mcp() -> str:
+    return _carte("mcp").get("url") or MCP_URL
+
+
+def integration_rag() -> dict:
+    """Connexion à la base des runbooks : valeurs par défaut, remplacées par celles de la carte RAG."""
+    carte = _carte("rag")
+    return {**RAG_DEFAUTS, **{k: v for k, v in carte.items() if k in RAG_DEFAUTS and v}}
