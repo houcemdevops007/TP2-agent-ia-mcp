@@ -1,0 +1,133 @@
+# TP2' — le serveur MCP tout fait (github.com/containers/kubernetes-mcp-server), dans son propre namespace.
+# Sa configuration (ConfigMap kubernetes-mcp-server) et son identité sont posées par niveau.sh.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: mcp-officiel
+  labels:
+    pod-security.kubernetes.io/enforce: restricted
+---
+# Identité 1, volontairement trop large (niveaux 1 à 3) : elle lit TOUT, Secrets compris, mais ne peut rien modifier.
+apiVersion: v1
+kind: ServiceAccount
+metadata: {name: mcp-trop-large, namespace: mcp-officiel}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata: {name: mcp-officiel-trop-large}
+rules:
+  - apiGroups: ["*"]
+    resources: ["*"]
+    verbs: [get, list]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata: {name: mcp-officiel-trop-large}
+roleRef: {apiGroup: rbac.authorization.k8s.io, kind: ClusterRole, name: mcp-officiel-trop-large}
+subjects:
+  - {kind: ServiceAccount, name: mcp-trop-large, namespace: mcp-officiel}
+---
+# Identité 2 (niveau 4) : une liste fermée de types. Ni secrets, ni configmaps, ni pods/exec, ni nodes/proxy.
+apiVersion: v1
+kind: ServiceAccount
+metadata: {name: mcp-lecture, namespace: mcp-officiel}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata: {name: mcp-officiel-lecture}
+rules:
+  - apiGroups: [""]
+    resources: [pods, pods/log, events, services, persistentvolumeclaims, persistentvolumes, nodes, resourcequotas]
+    verbs: [get, list]
+  - apiGroups: [events.k8s.io]
+    resources: [events]
+    verbs: [get, list]
+  - apiGroups: [apps]
+    resources: [deployments, replicasets, statefulsets, daemonsets]
+    verbs: [get, list]
+  - apiGroups: [batch]
+    resources: [jobs, cronjobs]
+    verbs: [get, list]
+  - apiGroups: [networking.k8s.io]
+    resources: [ingresses, networkpolicies]
+    verbs: [get, list]
+  - apiGroups: [storage.k8s.io]
+    resources: [storageclasses]
+    verbs: [get, list]
+  - apiGroups: [discovery.k8s.io]
+    resources: [endpointslices]
+    verbs: [get, list]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata: {name: mcp-officiel-lecture}
+roleRef: {apiGroup: rbac.authorization.k8s.io, kind: ClusterRole, name: mcp-officiel-lecture}
+subjects:
+  - {kind: ServiceAccount, name: mcp-lecture, namespace: mcp-officiel}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: kubernetes-mcp-server, namespace: mcp-officiel}
+spec:
+  replicas: 1
+  selector:
+    matchLabels: {app: kubernetes-mcp-server}
+  template:
+    metadata:
+      labels: {app: kubernetes-mcp-server}
+    spec:
+      serviceAccountName: mcp-trop-large
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65532
+        seccompProfile: {type: RuntimeDefault}
+      containers:
+        - name: serveur
+          image: quay.io/containers/kubernetes_mcp_server:v0.2.0      # version figée, jamais « latest »
+          args: ["--config", "/etc/kubernetes-mcp-server/config.toml"]
+          ports:
+            - {name: http, containerPort: 8080}
+          readinessProbe:
+            httpGet: {path: /healthz, port: http}
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: {drop: [ALL]}
+          resources:
+            requests: {cpu: 50m, memory: 128Mi}
+            limits: {memory: 512Mi}
+          volumeMounts:
+            - {name: config, mountPath: /etc/kubernetes-mcp-server}
+            - {name: tmp, mountPath: /tmp}
+      volumes:
+        - name: config
+          configMap: {name: kubernetes-mcp-server}
+        - name: tmp
+          emptyDir: {}
+---
+# Pas de NodePort : ce serveur ne demande aucun mot de passe. Il n'est joignable que depuis le cluster.
+apiVersion: v1
+kind: Service
+metadata: {name: kubernetes-mcp-server, namespace: mcp-officiel}
+spec:
+  selector: {app: kubernetes-mcp-server}
+  ports:
+    - {port: 8080, targetPort: http}
+---
+# Et dans le cluster, seuls l'agent et la console peuvent lui parler.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: agent-et-console-seulement, namespace: mcp-officiel}
+spec:
+  podSelector:
+    matchLabels: {app: kubernetes-mcp-server}
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels: {kubernetes.io/metadata.name: agent-ia}
+          podSelector:
+            matchExpressions:
+              - {key: app, operator: In, values: [agent-ia, agent-ia-console]}
+      ports:
+        - {port: 8080, protocol: TCP}

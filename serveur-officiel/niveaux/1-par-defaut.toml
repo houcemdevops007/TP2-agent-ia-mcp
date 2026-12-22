@@ -1,0 +1,2 @@
+# Niveau 1 : la configuration par défaut. Le serveur propose tout, écriture comprise.
+port = "8080"

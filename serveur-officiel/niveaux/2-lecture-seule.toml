@@ -1,0 +1,3 @@
+# Niveau 2 : les outils d'écriture disparaissent de la liste.
+port = "8080"
+read_only = true

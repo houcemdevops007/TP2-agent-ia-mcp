@@ -1,0 +1,8 @@
+# Niveau 3 : le serveur refuse de lire les Secrets, même si ses droits Kubernetes le permettent.
+port = "8080"
+read_only = true
+
+[[denied_resources]]
+group = ""
+version = "v1"
+kind = "Secret"

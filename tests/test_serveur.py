@@ -1,13 +1,18 @@
 """Le serveur MCP testé avec un vrai client MCP en mémoire ; l'API Kubernetes est simulée."""
 import json
+import pathlib
+import tomllib
 from types import SimpleNamespace as N
 
 import pytest
+import yaml
 from mcp.shared.memory import create_connected_server_and_client_session
 from mcp.types import ElicitResult
 
 from app import k8s
-from serveur import serveur
+from serveur import ressources, serveur
+
+RACINE = pathlib.Path(__file__).resolve().parent.parent
 
 
 def conteneur(nom, image, limite="32Mi"):
@@ -101,6 +106,68 @@ async def test_client_sans_elicitation(cluster):
     async with create_connected_server_and_client_session(serveur.mcp) as s:
         r = texte(await s.call_tool("redemarrer_deployment", {"namespace": "demo", "deployment": "web"}))
         assert r.startswith("NON APPLIQUÉ") and cluster == []
+
+
+PVC = {"kind": "PersistentVolumeClaim", "metadata": {"name": "archives-donnees", "namespace": "demo", "uid": "x",
+       "managedFields": [{"a": 1}], "annotations": {"kubectl.kubernetes.io/last-applied-configuration": "{}"}},
+       "spec": {"storageClassName": "disque-rapide"}, "status": {"phase": "Pending"}}
+
+
+@pytest.fixture()
+def api(monkeypatch):
+    appels = []
+
+    def faux_get(chemin, **params):
+        appels.append(chemin)
+        return PVC if chemin.endswith("/archives-donnees") else {"items": [PVC]}
+    evt = N(type="Warning", reason="ProvisioningFailed", message='storageclass "disque-rapide" not found', metadata=N(namespace="demo"))
+    monkeypatch.setattr(ressources, "_get", faux_get)
+    monkeypatch.setattr(k8s, "_core", lambda: N(list_event_for_all_namespaces=lambda field_selector, limit: N(items=[evt, evt])))
+    return appels
+
+
+def test_lire_ressource_liste_puis_detail(api):
+    liste = json.loads(serveur.lire_ressource("PersistentVolumeClaim", "demo"))
+    assert liste["objets"] == [{"nom": "archives-donnees", "namespace": "demo", "etat": "Pending"}]
+    r = json.loads(serveur.lire_ressource("PersistentVolumeClaim", "demo", "archives-donnees"))
+    assert r["objet"]["metadata"] == {"name": "archives-donnees", "namespace": "demo"}      # sans le bruit
+    assert r["evenements"] == ['Warning ProvisioningFailed: storageclass "disque-rapide" not found']
+
+
+@pytest.mark.parametrize("arguments", [("Secret", "demo", "x"), ("ConfigMap", "demo", ""), ("Service", "demo/../../secrets", ""),
+                                       ("Service", "demo", "../secrets/x"), ("Service", "", "x")])
+def test_lire_ressource_refus_sans_appeler_l_api(api, arguments):
+    assert serveur.lire_ressource(*arguments).startswith("REFUSÉ") and api == []
+
+
+def test_lire_ressource_masque_et_tronque(monkeypatch, api):
+    env = [{"name": "API_TOKEN", "value": "jeton"}, {"name": "DB_HOST", "value": "postgres"}]
+    monkeypatch.setattr(ressources, "_get", lambda chemin, **p: {"kind": "Deployment", "spec": {"env": env, "long": "x" * 9000}})
+    r = serveur.lire_ressource("Deployment", "demo", "api")
+    assert "jeton" not in r and "«masqué»" in r and "postgres" in r
+    assert len(r) < 5100 and r.endswith("tronqué]")
+
+
+def test_rbac_couvre_les_types_et_rien_de_sensible():
+    """Un type autorisé dans le code doit l'être dans le manifeste ; secrets et configmaps dans aucun des deux."""
+    docs = list(yaml.safe_load_all((RACINE / "manifests/serveur-mcp.yaml").read_text()))
+    regles = next(d for d in docs if d["kind"] == "ClusterRole")["rules"]
+    droits = {(g, r) for x in regles if "get" in x["verbs"] for g in x["apiGroups"] for r in x["resources"]}
+    for base, pluriel, _ in ressources.TYPES.values():
+        assert ("" if base == "/api/v1" else base.split("/")[2], pluriel) in droits
+    officiel = list(yaml.safe_load_all((RACINE / "serveur-officiel/serveur-officiel.yaml").read_text()))
+    strict = next(d for d in officiel if d["kind"] == "ClusterRole" and d["metadata"]["name"] == "mcp-officiel-lecture")
+    for regle in regles + strict["rules"]:
+        assert not {"secrets", "configmaps", "pods/exec", "nodes/proxy", "*"} & set(regle["resources"])
+    assert all(set(r["verbs"]) <= {"get", "list"} for r in strict["rules"])
+
+
+@pytest.mark.parametrize("fichier,lecture_seule,refuses", [("1-par-defaut", None, set()), ("2-lecture-seule", True, set()),
+                                                          ("3-types-refuses", True, {"Secret"}),
+                                                          ("4-moindre-privilege", True, {"Secret", "ConfigMap"})])
+def test_niveaux_du_serveur_officiel(fichier, lecture_seule, refuses):
+    conf = tomllib.loads((RACINE / f"serveur-officiel/niveaux/{fichier}.toml").read_text())
+    assert conf.get("read_only") == lecture_seule and {d["kind"] for d in conf.get("denied_resources", [])} == refuses
 
 
 @pytest.fixture()

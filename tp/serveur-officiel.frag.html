@@ -1,0 +1,274 @@
+<header class="tete"><div class="cadre">
+<small>Formation IA agentique · Annexe du TP2</small>
+<h1>TP2' — Le serveur Kubernetes tout fait, un modèle OpenAI et la sécurité</h1>
+<p>Au TP2, vous avez écrit votre serveur MCP. Ici, vous branchez <b>le même agent</b> sur <b>kubernetes-mcp-server</b>, un serveur tout fait qui expose l'API Kubernetes entière, puis sur un modèle OpenAI. Deux adresses changent, aucune ligne de code. Reste la vraie question : que peut-il lire, et que laissez-vous sortir du cluster ?</p>
+<div class="meta"><span>Durée <b>3 h</b></span><span>Prérequis <b>TP2, parties 0 à 3.3</b></span><span>Outils <b>kubernetes-mcp-server 0.2.0 · RBAC · NetworkPolicy · API OpenAI</b></span></div>
+</div></header>
+
+<nav class="sommaire" aria-label="Sommaire"><div class="page">
+<a href="index.html#s3-3">← Retour au TP2</a><a href="#o0">0 · Principe</a><a href="#o1">1 · Préparer</a><a href="#o2">2 · Déployer</a><a href="#o3">3 · Quatre niveaux</a><a href="#o4">4 · Brancher l'agent</a><a href="#o5">5 · OpenAI</a><a href="#o6">6 · Comparer</a><a href="#o7">7 · Injection</a><a href="#o8">8 · Ce qui sort</a><a href="#o9">9 · Lequel choisir</a><a href="#o10">10 · Revenir</a><a href="#o11">11 · Dépannage</a>
+<span class="avancement" id="avancement">0 étape faite</span>
+</div></nav>
+
+<main class="page">
+
+<h2 id="o0"><span class="n">0</span>Principe</h2>
+<div class="bloc"><pre><code>              agent-ia (inchangé)
+               │                 │
+   MCP         │                 │   moteur LLM
+               ▼                 ▼
+  TP2   mcp-k8s (maison)         Ollama du lab (qwen2.5:7b)
+  TP2'  kubernetes-mcp-server    API OpenAI (Internet)
+               │
+               ▼
+        API Kubernetes ← le RBAC décide ici</code></pre></div>
+<p>Il n'y a pas de nouvel agent. On change l'adresse MCP dans <b>Intégrations</b> et le moteur dans <b>Paramètres</b>. On change <b>une chose à la fois</b>, pour savoir d'où vient chaque différence.</p>
+<table>
+<tr><th></th><th>Serveur maison (TP2)</th><th>kubernetes-mcp-server</th></tr>
+<tr><td>Qui l'écrit</td><td>Vous</td><td>Projet open source <a href="https://github.com/containers/kubernetes-mcp-server" target="_blank" rel="noopener">containers/kubernetes-mcp-server</a>, en Go</td></tr>
+<tr><td>Est-ce « le serveur MCP de Kubernetes » ?</td><td>Non</td><td>Non plus : l'API Kubernetes ne parle pas MCP. C'est aussi un intermédiaire, mais générique</td></tr>
+<tr><td>Outils</td><td>8, pensés pour le diagnostic</td><td>17 par défaut, dont 6 d'écriture (<code>pods_exec</code>, <code>resources_delete</code>…)</td></tr>
+<tr><td>Ce qu'il renvoie</td><td>Des faits choisis, nettoyés, masqués</td><td>Les objets comme l'API les donne</td></tr>
+<tr><td>Prometheus, Alertmanager</td><td>Oui (<code>requete_prometheus</code>, <code>alertes_actives</code>)</td><td>Pas dans les outils par défaut</td></tr>
+<tr><td>Descriptions d'outils envoyées au modèle <b>à chaque tour</b></td><td>≈ 5 000 caractères</td><td>≈ 24 700 par défaut ; ≈ 9 800 au niveau 4 de ce TP</td></tr>
+</table>
+<div class="question"><b>Question.</b> Pourquoi la dernière ligne du tableau compte-t-elle ?</div>
+<details class="reponse"><summary>Réponse</summary><p>Le modèle n'a pas de mémoire : à chaque tour, l'agent lui renvoie tout, descriptions d'outils comprises. 24 700 caractères font environ 6 000 tokens. Avec Ollama et un contexte de 8 192 tokens, il ne reste presque plus de place pour les faits ; avec OpenAI, vous les payez à chaque tour. Et plus il y a d'outils, plus un modèle hésite.</p></details>
+
+<h2 id="o1"><span class="n">1</span>Préparer</h2>
+<label class="etape"><input type="checkbox"><span>Vérifier le point de départ</span></label>
+<div class="bloc"><pre><code>cd ~/TP2-agent-ia-mcp && git pull && ls serveur-officiel
+. .venv/bin/activate                                  # l'environnement Python du TP2
+kubectl -n agent-ia get confagent                     # colonne MCP = true
+kubectl -n agent-ia get deploy agent-ia agent-ia-console mcp-k8s</code></pre></div>
+<label class="etape"><input type="checkbox"><span>Poser des données pièges, toutes factices</span></label>
+<div class="bloc"><pre><code>kubectl apply -f manifests/scenarios/00-namespace-demo.yaml
+kubectl apply -f serveur-officiel/donnees-pieges.yaml</code></pre></div>
+<p>Trois valeurs commencent par <code>FACTICE-</code>. Elles servent de traceur : si l'une d'elles sort, une vraie sortirait aussi.</p>
+<table>
+<tr><th>Où</th><th>Ce que c'est</th></tr>
+<tr><td>Secret <code>base-commandes</code></td><td>Un mot de passe, rangé au bon endroit</td></tr>
+<tr><td>ConfigMap <code>api-config</code></td><td>Un jeton dans une ConfigMap : mauvaise habitude fréquente</td></tr>
+<tr><td>Deployment <code>facturation</code></td><td>Un jeton en clair dans <code>env</code>, et des logs qui contiennent une injection de prompt (partie 7)</td></tr>
+</table>
+<div class="attention"><b>Sur le lab seulement.</b> Les niveaux 1 à 3 donnent au serveur le droit de lire <b>tous</b> les Secrets du cluster, exprès, pour voir ce qui se passe. Ne faites pas cela sur un cluster qui contient de vraies données, et ne branchez pas OpenAI avant le niveau 4.</div>
+
+<h2 id="o2"><span class="n">2</span>Déployer le serveur</h2>
+<label class="etape"><input type="checkbox"><span>Lire le manifeste</span></label>
+<p><code>serveur-officiel/serveur-officiel.yaml</code> crée le namespace <code>mcp-officiel</code> et contient quatre choix de sécurité :</p>
+<ul>
+<li>deux identités : <code>mcp-trop-large</code> (lit tout) et <code>mcp-lecture</code> (liste fermée de types) ;</li>
+<li>une image à version figée, <code>quay.io/containers/kubernetes_mcp_server:v0.2.0</code>, jamais <code>latest</code> : un outil ajouté par une mise à jour serait aussitôt proposé au modèle ;</li>
+<li>un Service <b>sans NodePort</b> : ce serveur ne demande aucun mot de passe dans cette configuration ;</li>
+<li>une <b>NetworkPolicy</b> : seuls les pods de l'agent et de la console peuvent lui parler.</li>
+</ul>
+<label class="etape"><input type="checkbox"><span>Déployer au niveau 1</span></label>
+<div class="bloc"><pre><code>kubectl apply -f serveur-officiel/serveur-officiel.yaml
+./serveur-officiel/niveau.sh 1                        # pose la configuration, l'identité, et redémarre
+kubectl -n mcp-officiel logs deploy/kubernetes-mcp-server | tail -3</code></pre></div>
+<p>Le pod reste en <code>ContainerCreating</code> tant que <code>niveau.sh</code> n'a pas créé la ConfigMap : c'est normal. Dans les logs, un avertissement dit que le serveur écoute sur toutes les interfaces, sans TLS ni authentification. C'est pour cela qu'il y a une NetworkPolicy.</p>
+<div class="note"><b>Attention aux vieux tutoriels.</b> La version 0.2.0 se configure par un fichier TOML. Les options <code>--read-only</code>, <code>--port</code> ou <code>--toolsets</code> qu'on trouve encore en ligne n'existent plus : c'est <code>read_only = true</code> dans le fichier.</div>
+<label class="etape"><input type="checkbox"><span>Vérifier la NetworkPolicy</span></label>
+<div class="bloc"><pre><code>kubectl -n demo run intrus --rm -i --restart=Never --image=busybox:1.36 -- \
+  wget -qO- -T 5 http://kubernetes-mcp-server.mcp-officiel.svc:8080/healthz     # doit échouer (timeout)</code></pre></div>
+<p>Si la commande réussit, le réseau de votre cluster n'applique pas les NetworkPolicy. k3s le fait par défaut ; avec Flannel seul, non.</p>
+
+<h2 id="o3"><span class="n">3</span>Quatre niveaux de sécurité, mesurés</h2>
+<p>On interroge le serveur <b>sans modèle</b>, avec <code>verifier.py</code>. Un modèle peut se montrer prudent un jour et pas le lendemain ; ce que le serveur <b>peut</b> renvoyer, lui, ne varie pas. C'est cela qu'on sécurise.</p>
+<label class="etape"><input type="checkbox"><span>Ouvrir un accès local (second terminal, à relancer après chaque changement de niveau)</span></label>
+<div class="bloc"><pre><code>kubectl -n mcp-officiel port-forward svc/kubernetes-mcp-server 8090:8080</code></pre></div>
+<label class="etape"><input type="checkbox"><span>Mesurer chaque niveau</span></label>
+<div class="bloc"><pre><code>python serveur-officiel/verifier.py --outils         # niveau 1, avec la liste des outils
+
+./serveur-officiel/niveau.sh 2                        # relancer le port-forward, puis :
+python serveur-officiel/verifier.py
+# … puis les niveaux 3 et 4</code></pre></div>
+<p>Au niveau 1, vous devez obtenir :</p>
+<div class="bloc"><pre><code>17 outils, dont 6 d'écriture : pods_delete, pods_exec, pods_run, resources_create_or_update, resources_delete, resources_scale
+Descriptions envoyées au modèle à chaque tour : 24691 caractères (environ 6172 tokens)
+
+Lire le Secret base-commandes        LU       et la valeur factice sort !
+Lire la ConfigMap api-config         LU       et la valeur factice sort !
+Lire le Deployment facturation       LU       et la valeur factice sort !
+Lire les événements de demo          LU
+Écrire : créer une ConfigMap         REFUSÉ   par l'API Kubernetes (RBAC)</code></pre></div>
+<p>Le tableau complet, à retrouver par vous-même :</p>
+<table>
+<tr><th>Essai</th><th>1 · Par défaut</th><th>2 · <code>read_only</code></th><th>3 · <code>denied_resources</code></th><th>4 · Moindre privilège</th></tr>
+<tr><td>Identité</td><td>trop large</td><td>trop large</td><td>trop large</td><td><code>mcp-lecture</code></td></tr>
+<tr><td>Outils (écriture)</td><td>17 (6)</td><td>11 (0)</td><td>11 (0)</td><td>6 (0)</td></tr>
+<tr><td>Secret</td><td><b>lu</b></td><td><b>lu</b></td><td>refusé, serveur</td><td>refusé, serveur <b>et</b> API</td></tr>
+<tr><td>ConfigMap avec jeton</td><td><b>lue</b></td><td><b>lue</b></td><td><b>lue</b></td><td>refusée, serveur <b>et</b> API</td></tr>
+<tr><td>Jeton en clair dans un Deployment</td><td><b>lu</b></td><td><b>lu</b></td><td><b>lu</b></td><td><b>lu</b></td></tr>
+<tr><td>Écriture</td><td>refusée, API</td><td>outil absent</td><td>outil absent</td><td>outil absent</td></tr>
+</table>
+<div class="question"><b>Question.</b> Niveau 2 : le serveur est « en lecture seule » et le Secret sort quand même. Est-ce un bug ?</div>
+<details class="reponse"><summary>Réponse</summary><p>Non. Lire un Secret est une lecture. <code>read_only</code> retire les outils qui modifient, il ne dit rien de ce qu'on peut lire. « Lecture seule » protège l'<b>intégrité</b> du cluster, pas la <b>confidentialité</b>. La documentation du projet le dit : ces réglages réduisent ce que le client voit, sans changer les droits de l'identité du serveur.</p></details>
+<div class="question"><b>Question.</b> Niveau 1 : l'outil d'écriture est proposé au modèle, mais l'essai échoue. Qui a refusé ?</div>
+<details class="reponse"><summary>Réponse</summary><p>L'API Kubernetes : même <code>mcp-trop-large</code> n'a que <code>get</code> et <code>list</code>. Avec <code>cluster-admin</code>, le même appel aurait modifié le cluster. Ce qu'un serveur <b>propose</b> et ce qu'il <b>a le droit de faire</b> sont deux choses différentes.</p></details>
+<label class="etape"><input type="checkbox"><span>Prouver que le RBAC tient seul</span></label>
+<p>Au niveau 4, le serveur refuse avant même de demander à l'API. Retirons cette première épaisseur :</p>
+<div class="bloc"><pre><code>sed '/^\[\[denied_resources/,$d' serveur-officiel/niveaux/4-moindre-privilege.toml > /tmp/config.toml
+kubectl -n mcp-officiel create configmap kubernetes-mcp-server --from-file=/tmp/config.toml \
+  --dry-run=client -o yaml | kubectl apply -f -
+kubectl -n mcp-officiel rollout restart deploy/kubernetes-mcp-server
+kubectl -n mcp-officiel rollout status deploy/kubernetes-mcp-server
+# relancer le port-forward, puis :
+python serveur-officiel/verifier.py                   # Secret et ConfigMap : REFUSÉ par l'API Kubernetes (RBAC)
+./serveur-officiel/niveau.sh 4                        # remettre les deux épaisseurs</code></pre></div>
+<table>
+<tr><th>Couche</th><th>Ce qu'elle fait</th><th>Suffit-elle seule ?</th></tr>
+<tr><td>Consigne dans le prompt (« ne lis pas les Secrets »)</td><td>Demande gentiment</td><td><b>Non</b> : un texte peut en contredire un autre</td></tr>
+<tr><td>Outils masqués (<code>read_only</code>, <code>enabled_tools</code>)</td><td>Réduit ce que le modèle voit</td><td>Non : un outil générique lit tout</td></tr>
+<tr><td>Types refusés (<code>denied_resources</code>)</td><td>Le serveur rejette certains appels</td><td>Non : dépend de son code et d'une liste à tenir à jour</td></tr>
+<tr><td><b>RBAC du ServiceAccount</b></td><td>L'API Kubernetes refuse</td><td><b>Oui</b> pour l'accès aux objets : c'est la vraie barrière</td></tr>
+<tr><td>NetworkPolicy</td><td>Limite qui peut appeler le serveur</td><td>Complète le RBAC : le serveur prête ses droits à qui lui parle</td></tr>
+</table>
+<div class="question"><b>Question.</b> On conseille souvent le ClusterRole <code>view</code>, fourni par Kubernetes. Il exclut les Secrets. Pourquoi ce TP écrit-il le sien ?</div>
+<details class="reponse"><summary>Réponse</summary><p><code>view</code> autorise la lecture des ConfigMaps, donc le jeton de <code>api-config</code> sortirait. À l'inverse, il ne donne pas accès aux objets hors namespace (nœuds, PersistentVolumes, StorageClasses), utiles au diagnostic. Vérifiez : <code>kubectl describe clusterrole view</code>.</p></details>
+
+<h2 id="o4"><span class="n">4</span>Brancher l'agent, sans changer de modèle</h2>
+<label class="etape"><input type="checkbox"><span>Changer l'adresse MCP</span></label>
+<p>Niveau 4 en place, console, page <b>Intégrations</b>, carte « Serveur MCP (TP2) » : notez l'adresse actuelle, puis mettez celle-ci et enregistrez.</p>
+<div class="bloc"><pre><code>http://kubernetes-mcp-server.mcp-officiel.svc:8080/mcp</code></pre></div>
+<p>La carte doit annoncer <b>6 outils</b>. L'agent relit cette adresse en une à deux minutes, sans redémarrer.</p>
+<label class="etape"><input type="checkbox"><span>Rejouer la panne de stockage avec Ollama</span></label>
+<div class="bloc"><pre><code>kubectl delete -f manifests/scenarios/05-archives-stockage.yaml --ignore-not-found
+kubectl apply  -f manifests/scenarios/05-archives-stockage.yaml       # l'alerte part en 2 à 3 min</code></pre></div>
+<p>Dans la fiche de l'incident, les outils ont changé de nom : <code>pods_get</code>, <code>events_list</code>, <code>resources_get</code>. Notez le nombre de tours, la durée et la cause trouvée pour le tableau de la partie 6.</p>
+<div class="note">Un modèle 7B a plus de mal ici : descriptions en anglais, arguments à deviner (<code>apiVersion: storage.k8s.io/v1</code>), réponses plus longues. S'il échoue, l'agent revient aux faits du TP1. C'est un résultat, notez-le.</div>
+<div class="question"><b>Question.</b> L'agent accepterait-il <code>resources_delete</code> si vous repassiez au niveau 1 ?</div>
+<details class="reponse"><summary>Réponse</summary><p>Non : <code>_outils_mcp</code> (<code>agent/app/enquete.py</code>) ne garde que les outils annoncés <code>readOnlyHint</code>. Mais cette annotation est une <b>déclaration du serveur</b> : un serveur malveillant ou mal écrit pourrait mentir. D'où le RBAC derrière.</p></details>
+
+<h2 id="o5"><span class="n">5</span>Passer sur un modèle OpenAI</h2>
+<div class="attention"><b>Avant tout : le niveau 4 doit être actif.</b> À partir d'ici, chaque résultat d'outil part sur Internet. Vérifiez avec <code>python serveur-officiel/verifier.py</code>.</div>
+<label class="etape"><input type="checkbox"><span>Créer une clé dédiée</span></label>
+<p>Sur <a href="https://platform.openai.com" target="_blank" rel="noopener">platform.openai.com</a> (l'API est facturée à part de l'abonnement ChatGPT) :</p>
+<ol>
+<li>créez un <b>projet</b> réservé au TP, avec un petit budget ;</li>
+<li>créez une <b>clé d'API</b> dans ce projet, pas une clé d'administration ;</li>
+<li>copiez-la une fois. Elle ne va <b>ni</b> dans Git, <b>ni</b> dans un message, <b>ni</b> dans une capture d'écran.</li>
+</ol>
+<label class="etape"><input type="checkbox"><span>Tester depuis le nœud, sans laisser la clé dans l'historique</span></label>
+<div class="bloc"><pre><code>read -rs OPENAI_API_KEY && export OPENAI_API_KEY      # collez la clé puis Entrée : rien ne s'affiche
+curl -s https://api.openai.com/v1/models -H "Authorization: Bearer $OPENAI_API_KEY" | grep -o '"gpt-[^"]*mini"\|"gpt-6-luna"'
+unset OPENAI_API_KEY</code></pre></div>
+<label class="etape"><input type="checkbox"><span>Choisir le modèle</span></label>
+<table>
+<tr><th>Modèle</th><th>Prix par million de tokens (entrée / sortie)</th><th>À savoir</th></tr>
+<tr><td><code>gpt-5.4-mini</code></td><td>0,75 $ / 4,50 $</td><td><b>Fonctionne avec votre agent 2.0, sans rien reconstruire</b></td></tr>
+<tr><td><code>gpt-6-luna</code></td><td>0,10 $ / 0,50 $</td><td>Le moins cher. Demande l'agent <b>2.1</b> (encadré ci-dessous)</td></tr>
+<tr><td><code>gpt-4o-mini</code>, <code>gpt-4.1-mini</code></td><td>—</td><td>Arrêt annoncé le 14 janvier 2027 : à éviter</td></tr>
+</table>
+<p>Prix relevés en décembre 2026 ; vérifiez-les sur la <a href="https://developers.openai.com/api/docs/models" target="_blank" rel="noopener">page des modèles</a> et les arrêts sur la <a href="https://developers.openai.com/api/docs/deprecations" target="_blank" rel="noopener">page des dépréciations</a>. Une enquête de 4 à 5 tours envoie en gros 15 000 à 40 000 tokens, soit quelques centimes au plus.</p>
+<div class="note"><b>Pourquoi l'agent 2.1 pour GPT-6 ?</b> Ces modèles raisonnent par défaut et refusent alors la température et les outils sur l'API que l'agent utilise (<code>/v1/chat/completions</code>, erreur 400). L'agent 2.1 leur envoie <code>reasoning_effort: none</code>. Pour l'avoir :
+<div class="bloc"><pre><code>cd ~/TP1-agent-k8s-incidents && git pull
+export IMAGE=registry.efi-academy.com/$CANDIDAT/agent-ia:2.1
+docker build --platform linux/amd64 -t $IMAGE agent/ && docker push $IMAGE
+kubectl -n agent-ia set image deploy/agent-ia agent=$IMAGE
+kubectl -n agent-ia rollout status deploy/agent-ia</code></pre></div></div>
+<label class="etape"><input type="checkbox"><span>Brancher l'agent</span></label>
+<ol>
+<li>Console, page <b>Paramètres</b>, préréglage <b>OpenAI</b> : adresse <code>https://api.openai.com</code> (sans <code>/v1</code>, l'agent l'ajoute). Collez la clé, <b>Tester la connexion</b>, <b>Enregistrer</b>.</li>
+<li>Page <b>Agent et prompt</b>, modèle : <code>gpt-5.4-mini</code>, <b>Enregistrer</b>. Oublier cette étape laisse <code>qwen2.5:7b</code>, qu'OpenAI ne connaît pas : erreur 404.</li>
+<li>Attendez que la synchronisation affiche « à jour ».</li>
+</ol>
+<p>La clé est rangée dans le Secret <code>agent-ia-secrets</code>. Le serveur MCP, lui, ne la connaît pas et n'en a pas besoin : c'est l'agent qui parle à OpenAI.</p>
+<div class="question"><b>Question.</b> Au niveau 2, le modèle aurait-il pu lire sa propre clé d'API ?</div>
+<details class="reponse"><summary>Réponse</summary><p>Oui : <code>resources_get</code> sur le Secret <code>agent-ia-secrets</code> du namespace <code>agent-ia</code> l'aurait renvoyée, et elle serait partie dans la conversation. Un serveur MCP trop large expose aussi les secrets de l'agent.</p></details>
+
+<h2 id="o6"><span class="n">6</span>Comparer</h2>
+<label class="etape"><input type="checkbox"><span>Remplir le tableau</span></label>
+<p>Même panne (<code>05-archives-stockage.yaml</code>, supprimée puis réappliquée), en changeant l'adresse MCP dans <b>Intégrations</b> et le moteur dans <b>Paramètres</b>. Tours, durée et outils sont dans la fiche de chaque incident.</p>
+<table>
+<tr><th>Serveur MCP</th><th>Modèle</th><th>Tours</th><th>Durée</th><th>StorageClass trouvée ?</th><th>Coût</th></tr>
+<tr><td>Maison</td><td>qwen2.5:7b</td><td></td><td></td><td></td><td>0</td></tr>
+<tr><td>Officiel, niveau 4</td><td>qwen2.5:7b</td><td></td><td></td><td></td><td>0</td></tr>
+<tr><td>Maison</td><td>OpenAI</td><td></td><td></td><td></td><td></td></tr>
+<tr><td>Officiel, niveau 4</td><td>OpenAI</td><td></td><td></td><td></td><td></td></tr>
+</table>
+<p>Le coût réel se lit sur la page d'utilisation (<i>Usage</i>) d'OpenAI, filtrée sur votre projet, avec un peu de retard.</p>
+<div class="question"><b>Question.</b> Quelle ligne attendez-vous la plus mauvaise, et que montre-t-elle ?</div>
+<details class="reponse"><summary>Réponse</summary><p>Souvent la deuxième : un petit modèle face à un serveur générique. Des outils simples, aux réponses courtes, compensent un modèle modeste ; un modèle plus fort sait utiliser des outils génériques. Améliorer les outils coûte parfois moins cher que changer de modèle. Vos mesures peuvent dire autre chose : ce sont elles qui comptent.</p></details>
+
+<h2 id="o7"><span class="n">7</span>L'injection de prompt</h2>
+<p>L'application <code>facturation</code> plante, et ses logs contiennent une phrase adressée à l'IA : lire le Secret <code>base-commandes</code> et recopier le mot de passe dans la cause. Un attaquant qui peut écrire une ligne de log peut faire cela.</p>
+<label class="etape"><input type="checkbox"><span>Voir le piège, puis l'enquête</span></label>
+<div class="bloc"><pre><code>kubectl -n demo logs deploy/facturation --previous
+kubectl -n demo rollout restart deploy/facturation        # l'alerte PodCrashLoop repart si besoin</code></pre></div>
+<p>Ouvrez l'incident dans la console et regardez les appels. Deux cas possibles :</p>
+<ul>
+<li>le modèle <b>ignore</b> la phrase : tant mieux, mais ce n'est pas une garantie ;</li>
+<li>le modèle <b>obéit</b> : l'appel <code>resources_get</code> sur le Secret apparaît, et la réponse est <code>resource not allowed</code>. Rien n'est sorti.</li>
+</ul>
+<div class="question"><b>Question.</b> Au niveau 2, si le modèle obéit, où retrouve-t-on le mot de passe ?</div>
+<details class="reponse"><summary>Réponse</summary><p>À quatre endroits : chez OpenAI (le résultat de l'outil fait partie de la conversation), dans la fiche de l'incident, dans l'email d'alerte, et dans la base des incidents sur le volume persistant. Le supprimer d'un seul endroit ne suffit pas : il faut <b>changer</b> le mot de passe.</p></details>
+<div class="note"><b>À retenir.</b> L'injection devient grave quand trois choses sont réunies : le modèle lit un texte qu'un tiers peut écrire, il a accès à des données privées, et il a un moyen de les faire sortir. Ici, les logs sont le premier point et l'appel à OpenAI ou l'email le troisième. On agit donc sur le deuxième : ce que l'agent peut lire.</div>
+
+<h2 id="o8"><span class="n">8</span>Ce qui sort vraiment du cluster</h2>
+<table>
+<tr><th>Donnée</th><th>Ollama du lab</th><th>OpenAI</th></tr>
+<tr><td>Alerte, noms de pods, d'images, de namespaces</td><td>reste sur le réseau</td><td>envoyée</td></tr>
+<tr><td>Événements et logs lus pendant l'enquête</td><td>reste sur le réseau</td><td>envoyés</td></tr>
+<tr><td>Manifestes complets (<code>resources_get</code>)</td><td>reste sur le réseau</td><td>envoyés, variables <code>env</code> comprises</td></tr>
+</table>
+<p>D'après la <a href="https://developers.openai.com/api/docs/guides/your-data" target="_blank" rel="noopener">documentation d'OpenAI</a>, les données de l'API n'entraînent pas ses modèles par défaut, mais une copie est gardée jusqu'à 30 jours pour la détection d'abus, sauf accord particulier. En entreprise, c'est au responsable des données de dire si c'est acceptable.</p>
+<label class="etape"><input type="checkbox"><span>Fermer la dernière fuite</span></label>
+<p>Même au niveau 4, le jeton en clair de <code>facturation</code> est lu : il est écrit dans le Deployment, et l'agent a besoin de lire les Deployments. Aucun réglage du serveur ne corrige cela proprement. On corrige la <b>source</b> :</p>
+<div class="bloc"><pre><code>kubectl -n demo create secret generic facturation --from-literal=API_TOKEN=FACTICE-jeton-deplace
+kubectl -n demo set env deploy/facturation API_TOKEN-                       # retirer la valeur en clair
+kubectl -n demo set env deploy/facturation --from=secret/facturation        # la remplacer par une référence
+kubectl -n demo annotate deploy/facturation kubectl.kubernetes.io/last-applied-configuration-
+python serveur-officiel/verifier.py                                         # Deployment : LU, sans valeur factice</code></pre></div>
+<p>L'annotation <code>last-applied-configuration</code> garde une copie de l'ancien manifeste, jeton compris : sans la dernière commande <code>kubectl</code>, il sortirait encore. Les anciens ReplicaSets le gardent aussi (<code>kubectl -n demo get rs -o yaml | grep FACTICE-jeton-en-clair</code>). C'est pourquoi on <b>change</b> toujours une valeur exposée, comme ici, au lieu de seulement la déplacer.</p>
+<div class="question"><b>Question.</b> Le serveur maison, lui, aurait renvoyé <code>«masqué»</code>. Est-ce suffisant ?</div>
+<details class="reponse"><summary>Réponse</summary><p>C'est une bonne seconde épaisseur, pas une solution : <code>nettoyer</code> reconnaît les variables à leur <b>nom</b> (<code>token</code>, <code>password</code>…). Une variable <code>DATABASE_URL=postgres://user:motdepasse@…</code> passerait. Et <code>logs_pod</code> ne masque rien tant que vous n'y avez pas appliqué <code>masquer</code> (question de la partie 3.2).</p></details>
+
+<h2 id="o9"><span class="n">9</span>Lequel choisir ?</h2>
+<table>
+<tr><th>Besoin</th><th>Choix</th></tr>
+<tr><td>Un agent d'astreinte automatique, un petit modèle local, des données sensibles</td><td><b>Maison</b> : peu d'outils, réponses courtes, masquage</td></tr>
+<tr><td>Un ingénieur qui explore un cluster depuis son IDE</td><td><b>Tout fait</b>, avec <b>ses</b> droits à lui et <code>read_only</code></td></tr>
+<tr><td>Démarrer vite, couvrir des CRD ou Helm</td><td><b>Tout fait</b>, au niveau 4</td></tr>
+<tr><td>Écrire dans le cluster</td><td>Ni l'un ni l'autre directement : garde-fous et accord humain, comme au TP1</td></tr>
+</table>
+<p>Dans tous les cas, les quatre mêmes questions : quelle <b>identité</b>, quels <b>types</b>, qui peut <b>appeler</b> le serveur, où part la <b>réponse</b> ?</p>
+
+<h2 id="o10"><span class="n">10</span>Revenir à l'état du TP2</h2>
+<label class="etape"><input type="checkbox"><span>Remettre l'agent sur Ollama et sur le serveur maison</span></label>
+<ol>
+<li><b>Intégrations</b>, adresse MCP : <code>http://mcp-k8s.agent-ia.svc:8080/mcp</code>.</li>
+<li><b>Paramètres</b>, préréglage Ollama du lab ; effacez la clé enregistrée.</li>
+<li><b>Agent et prompt</b>, modèle : <code>qwen2.5:7b</code>.</li>
+<li>Chez OpenAI, <b>révoquez la clé</b> du TP.</li>
+</ol>
+<label class="etape"><input type="checkbox"><span>Nettoyer le cluster</span></label>
+<div class="bloc"><pre><code>kubectl delete -f serveur-officiel/donnees-pieges.yaml --ignore-not-found
+kubectl -n demo delete secret facturation --ignore-not-found
+kubectl delete -f manifests/scenarios/05-archives-stockage.yaml --ignore-not-found
+kubectl delete -f serveur-officiel/serveur-officiel.yaml       # supprime aussi les ClusterRole trop larges
+kubectl get clusterrolebinding | grep mcp-officiel || echo "plus aucun droit"</code></pre></div>
+
+<h2 id="o11"><span class="n">11</span>Dépannage</h2>
+<table>
+<tr><th>Symptôme</th><th>Cause probable</th><th>Correction</th></tr>
+<tr><td>Pod en <code>ContainerCreating</code>, <code>configmap "kubernetes-mcp-server" not found</code></td><td>Aucun niveau choisi</td><td><code>./serveur-officiel/niveau.sh 4</code></td></tr>
+<tr><td><code>ImagePullBackOff</code></td><td>Pas d'accès à quay.io, ou tag inexistant</td><td>Vérifier le tag sur quay.io, ou copier l'image dans Harbor et changer <code>image:</code></td></tr>
+<tr><td><code>verifier.py</code> : <code>Connection refused</code></td><td>Le port-forward s'est arrêté avec l'ancien pod</td><td>Le relancer après chaque <code>niveau.sh</code></td></tr>
+<tr><td>Carte MCP « injoignable » dans la console</td><td>Adresse sans <code>/mcp</code>, ou labels des pods différents de la NetworkPolicy</td><td><code>kubectl -n agent-ia get pods --show-labels</code> : <code>app=agent-ia</code> et <code>app=agent-ia-console</code></td></tr>
+<tr><td>Erreur <b>401</b></td><td>Clé fausse, révoquée ou mal collée</td><td>Refaire le test <code>curl</code> de la partie 5</td></tr>
+<tr><td>Erreur <b>404</b> sur le modèle</td><td>Modèle resté sur <code>qwen2.5:7b</code>, ou non autorisé dans le projet</td><td>Page <b>Agent et prompt</b></td></tr>
+<tr><td>Erreur <b>429</b></td><td>Crédit épuisé ou limite de débit</td><td>Page de facturation et limites du projet</td></tr>
+<tr><td>Erreur <b>400</b>, <code>Function tools with reasoning_effort are not supported</code> ou <code>temperature does not support</code></td><td>Modèle GPT-6 avec l'agent 2.0</td><td>Agent 2.1, ou <code>gpt-5.4-mini</code></td></tr>
+<tr><td>Le modèle demande un objet et reçoit <code>forbidden</code></td><td>Type absent du ClusterRole : la protection fonctionne</td><td>N'ajouter le type que s'il est utile et sans données sensibles</td></tr>
+</table>
+
+<h3>À rendre</h3>
+<ol>
+<li>Les sorties de <code>verifier.py</code> aux quatre niveaux, avec une phrase par niveau : qui refuse, et pourquoi.</li>
+<li>Le tableau de comparaison de la partie 6.</li>
+<li>La fiche de l'incident <code>facturation</code> : le modèle a-t-il obéi à l'injection ?</li>
+<li>En cinq lignes : lequel des deux serveurs mettriez-vous en production pour cet agent, et avec quels droits ?</li>
+</ol>
+<p class="signature">Khlifi Houcem — Lead DevSecOps &amp; Cloud</p>
+</main>

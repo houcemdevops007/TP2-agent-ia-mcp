@@ -1,0 +1,24 @@
+# Niveau 4 : à utiliser avec le ServiceAccount « mcp-lecture » (niveau.sh s'en charge).
+# La vraie barrière est le RBAC ; les réglages ci-dessous sont une seconde épaisseur.
+port = "8080"
+read_only = true
+
+# seulement les outils utiles au diagnostic : moins de portes, et moins de texte envoyé au modèle à chaque tour
+enabled_tools = [
+  "events_list",
+  "pods_list_in_namespace",
+  "pods_get",
+  "pods_log",
+  "resources_get",
+  "resources_list",
+]
+
+[[denied_resources]]
+group = ""
+version = "v1"
+kind = "Secret"
+
+[[denied_resources]]
+group = ""
+version = "v1"
+kind = "ConfigMap"
