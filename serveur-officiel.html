@@ -84,16 +84,16 @@ details.fichier .contenu{padding:4px 16px 16px}
 <main class="page">
 
 <h2 id="o0"><span class="n">0</span>Principe</h2>
-<figure class="schema"><a href="assets/tp2-officiel-architecture.png" target="_blank" rel="noopener" title="Ouvrir le schéma en grand"><img src="assets/tp2-officiel-architecture.png" alt="L'agent IA, inchangé, utilise d'un côté un serveur MCP (mcp-k8s, maison, au TP2 ; kubernetes-mcp-server au TP2'), de l'autre un moteur LLM (Ollama du lab ou API OpenAI). Le serveur MCP interroge l'API Kubernetes, où le RBAC décide." width="1536" height="1024" loading="lazy"></a><figcaption style="font-size:.88rem;color:var(--doux);margin-top:6px">Les deux serveurs MCP ne se parlent pas : l'agent utilise l'un <b>ou</b> l'autre, et chacun interroge directement l'API Kubernetes. Cliquez pour agrandir.</figcaption></figure>
+<figure class="schema"><a href="assets/tp2-officiel-architecture.png" target="_blank" rel="noopener" title="Ouvrir le schéma en grand"><img src="assets/tp2-officiel-architecture.png" alt="L'agent IA, inchangé, utilise d'un côté un serveur MCP (mcp-k8s, maison, au TP2 ; kubernetes-mcp-server au TP2'), de l'autre un moteur LLM (Ollama du lab ou API OpenAI). Le serveur MCP interroge l'API Kubernetes, où le RBAC décide." width="1536" height="1024" loading="lazy"></a><figcaption style="font-size:.88rem;color:var(--doux);margin-top:6px">Les deux serveurs MCP ne se parlent pas : l'agent utilise l'un <b>ou</b> l'autre, et chacun interroge directement l'API Kubernetes. (Notre serveur a maintenant 9 outils, avec <code>memoire_pod</code>.) Cliquez pour agrandir.</figcaption></figure>
 <p>Il n'y a pas de nouvel agent. On change l'adresse MCP dans <b>Intégrations</b> et le moteur dans <b>Paramètres</b>. On change <b>une chose à la fois</b>, pour savoir d'où vient chaque différence.</p>
 <table>
 <tr><th></th><th>Serveur maison (TP2)</th><th>kubernetes-mcp-server</th></tr>
 <tr><td>Qui l'écrit</td><td>Vous</td><td>Projet open source <a href="https://github.com/containers/kubernetes-mcp-server" target="_blank" rel="noopener">containers/kubernetes-mcp-server</a>, en Go</td></tr>
 <tr><td>Est-ce « le serveur MCP de Kubernetes » ?</td><td>Non</td><td>Non plus : l'API Kubernetes ne parle pas MCP. C'est aussi un intermédiaire, mais générique</td></tr>
-<tr><td>Outils</td><td>8, pensés pour le diagnostic</td><td>17 par défaut, dont 6 d'écriture (<code>pods_exec</code>, <code>resources_delete</code>…)</td></tr>
+<tr><td>Outils</td><td>9, pensés pour le diagnostic</td><td>17 par défaut, dont 6 d'écriture (<code>pods_exec</code>, <code>resources_delete</code>…)</td></tr>
 <tr><td>Ce qu'il renvoie</td><td>Des faits choisis, nettoyés, masqués</td><td>Les objets comme l'API les donne</td></tr>
 <tr><td>Prometheus, Alertmanager</td><td>Oui (<code>requete_prometheus</code>, <code>alertes_actives</code>)</td><td>Pas dans les outils par défaut</td></tr>
-<tr><td>Descriptions d'outils envoyées au modèle <b>à chaque tour</b></td><td>≈ 5 000 caractères</td><td>≈ 24 700 par défaut ; ≈ 9 800 au niveau 4 de ce TP</td></tr>
+<tr><td>Descriptions d'outils envoyées au modèle <b>à chaque tour</b></td><td>≈ 5 700 caractères</td><td>≈ 24 700 par défaut ; ≈ 9 800 au niveau 4 de ce TP</td></tr>
 </table>
 <div class="question"><b>Question.</b> Pourquoi la dernière ligne du tableau compte-t-elle ?</div>
 <details class="reponse"><summary>Réponse</summary><p>Le modèle n'a pas de mémoire : à chaque tour, l'agent lui renvoie tout, descriptions d'outils comprises. 24 700 caractères font environ 6 000 tokens. Avec Ollama et un contexte de 8 192 tokens, il ne reste presque plus de place pour les faits ; avec OpenAI, vous les payez à chaque tour. Et plus il y a d'outils, plus un modèle hésite.</p></details>

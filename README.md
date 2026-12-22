@@ -44,7 +44,7 @@ Tests locaux (sans cluster) :
 ```bash
 python3 -m venv .venv && . .venv/bin/activate
 pip install -r serveur/requirements.txt -r agent/requirements.txt pytest anyio
-python -m pytest -q tests      # 40 passed, 1 skipped (l'outil du TP3 a besoin du module rag)
+python -m pytest -q tests      # 42 passed, 1 skipped (l'outil du TP3 a besoin du module rag)
 ```
 
 Image du serveur, construite depuis la racine du dépôt :
