@@ -398,7 +398,16 @@ lire_ressource(PersistentVolumeClaim)   archives-donnees : Pending
    └ événements                         storageclass "disque-rapide" not found
 lire_ressource(StorageClass)            les classes qui existent vraiment</code></pre></div>
 <p>Puis cliquez sur <b>Refaire le diagnostic sans MCP</b> et comparez. Le code du TP1 ne regarde que le pod : il voit que le volume n'est pas prêt, mais pas <b>pourquoi</b>.</p>
-<div class="note">Un petit modèle peut s'arrêter à « le volume n'est pas lié » sans aller lire le PVC. Ajoutez alors une consigne d'équipe, relancez, ou essayez un modèle plus fort : c'est l'objet du <a href="serveur-officiel.html">TP2'</a>.</div>
+<table>
+<tr><th></th><th>Cause attendue</th></tr>
+<tr><td>Sans MCP</td><td>« Le pod attend un volume qui n'est pas prêt »</td></tr>
+<tr><td>Avec MCP</td><td>« Le volume <code>archives-donnees</code> demande la StorageClass <code>disque-rapide</code>, qui n'existe pas »</td></tr>
+</table>
+<p>Si le modèle s'arrête à « le volume n'est pas lié », ajoutez ceci dans <b>Agent et prompt</b>, <b>Consignes de l'équipe</b>, puis enregistrez et provoquez de nouveau la panne (agent 2.7 ou plus récent : les consignes guident aussi l'enquête) :</p>
+<div class="bloc"><pre><code>Pod Pending à cause d'un volume : lis le PersistentVolumeClaim et ses événements, puis la liste des StorageClass.
+La cause doit nommer la StorageClass demandée et dire si elle existe.
+Propose l'action « aucune » et, dans commande_manuelle, comment recréer le PVC avec une StorageClass existante.</code></pre></div>
+<div class="note">Et avec un modèle plus fort, la consigne est-elle encore utile ? C'est l'objet du <a href="serveur-officiel.html">TP2'</a>.</div>
 <label class="etape"><input type="checkbox"><span>Corriger</span></label>
 <p>Aucune action de l'agent ne répare un volume : il doit proposer « aucune » et une commande. La classe d'un PVC ne se modifie pas après sa création, il faut le recréer :</p>
 <div class="bloc"><pre><code>kubectl get storageclass                  # k3s fournit local-path
