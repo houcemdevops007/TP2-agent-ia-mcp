@@ -6,7 +6,7 @@
 </div></header>
 
 <nav class="sommaire" aria-label="Sommaire"><div class="page">
-<a href="https://github.com/houcemdevops007/TP1-agent-k8s-incidents" target="_blank" rel="noopener">↖ TP1</a><a href="#depart">→ Mise à jour</a><a href="#s0">0 · MCP</a><a href="#s1">1 · Le serveur</a><a href="#s2">2 · Déploiement</a><a href="#s3">3 · La boucle</a><a href="#s3-2">3.2 · Dans l'agent</a><a href="#s3-3">3.3 · Hors du pod</a><a href="#s4">4 · Autres clients</a><a href="#s5">5 · Écriture</a><a href="#s6">6 · Sécurité</a><a href="#s7">7 · Mémoire et plan</a><a href="#s8">8 · Code mode</a><a href="#s8-5">8.5 · Atelier</a><a href="#s9">9 · Dépannage</a><a href="serveur-officiel.html">TP2' · Serveur tout fait + OpenAI →</a>
+<a href="https://github.com/houcemdevops007/TP1-agent-k8s-incidents" target="_blank" rel="noopener">↖ TP1</a><a href="#depart">→ Mise à jour</a><a href="#s0">0 · MCP</a><a href="#s1">1 · Le serveur</a><a href="#s2">2 · Déploiement</a><a href="#s3">3 · La boucle</a><a href="#s3-2">3.2 · Dans l'agent</a><a href="#s3-3">3.3 · Hors du pod</a><a href="#s3-4">3.4 · Au-delà des pods</a><a href="#s4">4 · Autres clients</a><a href="#s5">5 · Écriture</a><a href="#s6">6 · Sécurité</a><a href="#s7">7 · Mémoire et plan</a><a href="#s8">8 · Code mode</a><a href="#s8-5">8.5 · Atelier</a><a href="#s9">9 · Dépannage</a><a href="serveur-officiel.html">TP2' · Serveur tout fait + OpenAI →</a>
 <span class="avancement" id="avancement">0 étape faite</span>
 </div></nav>
 
@@ -195,7 +195,7 @@ cd ~/TP2-agent-ia-mcp                    # racine du dépôt : toutes les comman
 sudo apt-get install -y python3-venv     # nécessaire sur Debian (« ensurepip is not available » sinon)
 python3 -m venv .venv && . .venv/bin/activate
 pip install -r serveur/requirements.txt -r agent/requirements.txt pytest anyio
-python -m pytest -q tests                # 42 passed, 1 skipped : vrai client MCP en mémoire, Kubernetes simulé</code></pre></div>
+python -m pytest -q tests                # 50 passed, 1 skipped : vrai client MCP en mémoire, Kubernetes simulé</code></pre></div>
 <p>Une fois le venv activé, l'invite commence par <code>(.venv)</code> et la commande <code>python</code> existe (sur Debian, seul <code>python3</code> existe hors venv). Dans chaque nouveau terminal : <code>cd ~/TP2-agent-ia-mcp && . .venv/bin/activate</code>. Le test ignoré (« skipped ») concerne l'outil du TP3, dont le module n'est pas dans ce dépôt.</p>
 
 <h2 id="s2"><span class="n">2</span>Déployer le serveur dans le cluster</h2>
@@ -240,7 +240,7 @@ npx @modelcontextprotocol/inspector</code></pre></div>
 <ol>
 <li><b>Add Servers</b> (ajout manuel) : nom <code>k8s-incidents</code>, transport <b>Streamable HTTP</b>, URL <code>http://IP_NOEUD:30882/mcp</code>. Activez l'interrupteur de la carte : <b>Connected</b>. (Inspector 1.x : choisir le transport, saisir l'URL, <b>Connect</b>.) Les trois cartes d'exemple fournies avec Inspector peuvent être ignorées.</li>
 <li>Panneau <b>Messages</b> à droite : <code>initialize</code>, <code>notifications/initialized</code>, puis <code>tools/list</code>, <code>resources/list</code>, <code>prompts/list</code>, <code>resources/templates/list</code>. Le client <b>découvre</b> ce que le serveur sait faire : rien n'est codé d'avance côté client.</li>
-<li>Onglet <b>Tools</b> : 9 outils, badge <b>READ-ONLY</b> (annotation <code>readOnlyHint</code>), description et schéma de chacun. <code>lister_pods_en_erreur</code> avec <code>namespace = demo</code>, puis <b>Execute Tool</b> : la requête <code>tools/call</code> apparaît dans Messages.</li>
+<li>Onglet <b>Tools</b> : 10 outils, badge <b>READ-ONLY</b> (annotation <code>readOnlyHint</code>), description et schéma de chacun. <code>lister_pods_en_erreur</code> avec <code>namespace = demo</code>, puis <b>Execute Tool</b> : la requête <code>tools/call</code> apparaît dans Messages.</li>
 <li>Recréez une panne du TP1 (<code>kubectl -n demo set image deploy/web web=nginx:9.99-nexiste-pas</code>), puis appelez <code>lister_pods_en_erreur</code>, <code>decrire_pod</code> et <code>historique_deployment</code>.</li>
 <li>Onglet <b>Resources</b> : lisez <code>k8s://demo/deployments</code>. Onglet <b>Prompts</b> : affichez <code>diagnostiquer_incident</code>.</li>
 </ol>
@@ -366,7 +366,7 @@ kubectl -n demo rollout undo deploy/web</code></pre></div>
 <div class="note"><b>Qui choisit <code>nginx:1.27</code> ? Le modèle.</b> Il lit l'historique avec <code>historique_deployment</code> et donne la version dans sa réponse. Le code ne la cherche pas à sa place, il la contrôle deux fois : elle a déjà tourné dans ce Deployment, et le modèle l'a vraiment lue pendant l'enquête. Une version devinée est refusée, même juste. La ligne « Garde-fous » de la chronologie le dit. (Agent 2.4 ou plus récent.)</div>
 
 <h3 id="s3-3">3.3 Quand la cause n'est pas dans le pod : l'outil <code>lire_ressource</code></h3>
-<p>Les huit autres outils tournent autour du pod. Or un pod peut rester bloqué à cause d'un volume, d'un quota ou d'un nœud. Faut-il écrire un outil par type d'objet ? Ou ouvrir toute l'API Kubernetes au modèle ? Entre les deux, le serveur propose <b>un seul outil générique, borné par notre code</b> :</p>
+<p>Les premiers outils tournent autour du pod. Or un pod peut rester bloqué à cause d'un volume, d'un quota ou d'un nœud. Faut-il écrire un outil par type d'objet ? Ou ouvrir toute l'API Kubernetes au modèle ? Entre les deux, le serveur propose <b>un seul outil générique, borné par notre code</b> :</p>
 <div class="bloc"><pre><code>lire_ressource(type, namespace, nom)
    lire_ressource("PersistentVolumeClaim", "demo")                       la liste : nom + état
    lire_ressource("PersistentVolumeClaim", "demo", "archives-donnees")   l'objet nettoyé + ses événements</code></pre></div>
@@ -378,7 +378,7 @@ kubectl -n demo rollout undo deploy/web</code></pre></div>
 <tr><td>Droits <code>get</code> et <code>list</code> sur ces types seulement</td><td>ClusterRole, <code>manifests/serveur-mcp.yaml</code></td><td>Si le code a un défaut, l'API Kubernetes refuse quand même</td></tr>
 </table>
 <label class="etape"><input type="checkbox"><span>Mettre à jour le serveur MCP (si vous l'aviez déployé avant l'arrivée de cet outil)</span></label>
-<p>Dans la console, page <b>Intégrations</b>, la carte « Serveur MCP (TP2) » doit annoncer <b>9 outils</b>. Si elle en annonce moins :</p>
+<p>Dans la console, page <b>Intégrations</b>, la carte « Serveur MCP (TP2) » doit annoncer <b>10 outils</b>. Si elle en annonce moins :</p>
 <div class="bloc"><pre><code>cd ~/TP2-agent-ia-mcp && git pull
 export IMAGE_MCP=registry.efi-academy.com/$CANDIDAT/mcp-k8s:1.2        # nouveau code = nouveau tag
 docker build --platform linux/amd64 -f serveur/Dockerfile -t $IMAGE_MCP . && docker push $IMAGE_MCP
@@ -409,6 +409,115 @@ kubectl -n demo get pods,pvc              # Running, Bound → email [RÉSOLU]</
 <details class="reponse"><summary>Réponse</summary><p>Le code (« type non autorisé », l'API n'est même pas appelée), puis le RBAC : le ServiceAccount <code>mcp-k8s</code> n'a aucun droit sur les Secrets, l'API répondrait 403. La vraie barrière est le RBAC, car elle tient même si notre code a un bug. La première sert à répondre clairement au modèle, qui lit la liste des types possibles et se corrige.</p></details>
 
 <div class="note"><b>Aller plus loin : le TP2'.</b> Notre serveur est fait maison. Il existe aussi un serveur tout fait qui expose l'API Kubernetes entière : <code>kubernetes-mcp-server</code>. L'annexe <a href="serveur-officiel.html"><b>TP2' : le serveur Kubernetes tout fait, un modèle OpenAI et la sécurité</b></a> le branche sur le même agent et montre, mesures à l'appui, ce qu'il laisse sortir selon son réglage. Les fichiers sont dans <code>serveur-officiel/</code>.</div>
+
+<h3 id="s3-4">3.4 Au-delà des pods : réseau, nœuds, stockage, déploiement, tâches, certificats</h3>
+<p>Jusqu'ici, chaque alerte parlait d'un pod. Or beaucoup de pannes ne mettent <b>aucun pod en erreur</b> : tout est <code>Running</code>, et pourtant le site ne répond plus. Le même agent va maintenant les traiter.</p>
+<table>
+<tr><th>Famille</th><th>Alerte</th><th>Panne à provoquer</th><th>Ce que l'agent doit comparer</th></tr>
+<tr><td>Réseau</td><td><code>ServiceInjoignable</code></td><td>Service au mauvais sélecteur</td><td>Sélecteur du Service et labels des pods</td></tr>
+<tr><td>Déploiement</td><td><code>DeploiementBloque</code></td><td>Réplicas refusés par un quota</td><td>Réplicas voulus, quota utilisé et maximum</td></tr>
+<tr><td>Tâches</td><td><code>CronJobEnEchec</code>, <code>JobEnEchec</code></td><td>Sauvegarde qui échoue</td><td>Code de sortie, logs et commande</td></tr>
+<tr><td>Stockage</td><td><code>VolumePresquePlein</code></td><td>Volume rempli à 92 %</td><td>Remplissage, et si le volume peut grandir</td></tr>
+<tr><td>Nœuds</td><td><code>NoeudNonPret</code>, <code>NoeudDisquePresquePlein</code></td><td>Nœud fantôme ; seuil de disque abaissé</td><td>Conditions du nœud, disque, mémoire</td></tr>
+<tr><td>Certificats</td><td><code>CertificatBientotExpire</code></td><td>Certificat valable 5 jours</td><td>Date d'expiration, émetteur</td></tr>
+</table>
+<h4>Comment l'agent sait de quoi on parle</h4>
+<p>Chaque règle porte un label <code>objet</code>, que l'agent lit avant tout le reste :</p>
+<div class="bloc"><pre><code>labels:
+  severity: critical
+  source: tp-agent      # Alertmanager envoie l'alerte à l'agent
+  objet: Service        # de quoi elle parle ; sans ce label : un pod, comme au TP1</code></pre></div>
+<p>L'enquête commence alors par <code>decrire_objet</code> (<code>serveur/objets.py</code>) au lieu de <code>decrire_pod</code>. Cet outil réunit en un appel les éléments <b>à comparer</b>. Il ne donne pas la conclusion : c'est le modèle qui voit que <code>boutiqe</code> et <code>boutique</code> diffèrent.</p>
+<div class="attention"><b>Ici, l'agent n'applique rien.</b> Corriger un sélecteur, un quota ou un certificat demande un jugement humain : l'agent donne la cause et une <b>commande manuelle</b>, sans bouton « Appliquer ». Ses droits d'écriture ne changent pas. Seule exception : un Deployment d'un namespace autorisé garde les actions du TP1.</div>
+<label class="etape"><input type="checkbox"><span>Mettre à jour l'agent, la console et le serveur MCP</span></label>
+<div class="bloc"><pre><code>cd ~/TP1-agent-k8s-incidents && git pull
+export IMAGE=registry.efi-academy.com/$CANDIDAT/agent-ia:2.6
+export IMAGE_CONSOLE=registry.efi-academy.com/$CANDIDAT/agent-ia-console:2.6
+docker build --platform linux/amd64 -t $IMAGE agent/ && docker push $IMAGE
+docker build --platform linux/amd64 -f console/Dockerfile -t $IMAGE_CONSOLE . && docker push $IMAGE_CONSOLE
+kubectl -n agent-ia set image deploy/agent-ia agent=$IMAGE
+sed "s#IMAGE_CONSOLE#$IMAGE_CONSOLE#" manifests/05-console.yaml | kubectl apply -f -
+
+cd ~/TP2-agent-ia-mcp && git pull
+export IMAGE_MCP=registry.efi-academy.com/$CANDIDAT/mcp-k8s:1.3
+docker build --platform linux/amd64 -f serveur/Dockerfile -t $IMAGE_MCP . && docker push $IMAGE_MCP
+sed -e "s#IMAGE_MCP#$IMAGE_MCP#" -e "s#IP_DU_NOEUD#$IP_NOEUD#" manifests/serveur-mcp.yaml | kubectl apply -f -</code></pre></div>
+<p>La carte MCP de la page <b>Intégrations</b> doit annoncer <b>10 outils</b>, et l'enquête doit être activée.</p>
+<label class="etape"><input type="checkbox"><span>Installer les règles et la sonde</span></label>
+<div class="bloc"><pre><code>kubectl apply -f manifests/scenarios/00-namespace-demo.yaml
+kubectl apply -f manifests/objets/regles.yaml -f manifests/objets/sondes.yaml
+kubectl -n monitoring rollout status deploy/blackbox</code></pre></div>
+<p>La sonde <b>blackbox</b> appelle vos Services comme le ferait un client. C'est la seule façon de voir une panne quand tous les pods vont bien. Les 8 nouvelles règles apparaissent dans Prometheus, menu <b>Alerts</b>, au bout d'une minute.</p>
+<div class="note">Provoquez les pannes <b>une par une</b>, et réparez avant de passer à la suivante : vous lirez mieux chaque enquête, et le modèle n'aura qu'une panne à traiter.</div>
+
+<h4>Panne 1 — Réseau : tout va bien, mais le site ne répond plus</h4>
+<label class="etape"><input type="checkbox"><span>Provoquer, lire l'enquête, réparer</span></label>
+<div class="bloc"><pre><code>kubectl apply -f manifests/scenarios/10-service.yaml
+kubectl -n demo get pods -l app=boutique                 # 2 pods Running et prêts…
+kubectl -n demo get endpointslices -l kubernetes.io/service-name=boutique      # … mais aucune adresse</code></pre></div>
+<p>Résultat attendu, après 1 à 2 minutes : le sélecteur <code>app: boutiqe</code> ne correspond à aucun pod, les pods portent <code>app: boutique</code>. La commande proposée doit ressembler à :</p>
+<div class="bloc"><pre><code>kubectl -n demo patch service boutique -p '{"spec":{"selector":{"app":"boutique"}}}'</code></pre></div>
+<div class="question"><b>Question.</b> Pourquoi aucune alerte du TP1 ne s'est-elle déclenchée ?</div>
+<details class="reponse"><summary>Réponse</summary><p>Elles regardent l'état des pods, et les pods vont très bien. Kubernetes ne considère pas comme une erreur un Service qui ne vise personne : c'est une configuration valide. Il faut mesurer du point de vue de l'utilisateur, pas seulement de l'intérieur.</p></details>
+
+<h4>Panne 2 — Déploiement : il manque des pods</h4>
+<label class="etape"><input type="checkbox"><span>Provoquer, lire l'enquête, réparer</span></label>
+<div class="bloc"><pre><code>kubectl apply -f manifests/scenarios/11-quota.yaml
+kubectl -n demo-quota get deploy,resourcequota            # catalogue 2/4, quota pods 2/2</code></pre></div>
+<p>L'agent doit citer le quota <code>limite-equipe</code> : 4 pods voulus, 2 autorisés. Deux corrections sont possibles, et c'est à l'équipe de choisir :</p>
+<div class="bloc"><pre><code>kubectl -n demo-quota patch resourcequota limite-equipe -p '{"spec":{"hard":{"pods":"4"}}}'      # agrandir le quota
+kubectl -n demo-quota scale deploy/catalogue --replicas=2                                        # ou demander moins</code></pre></div>
+<p>Après la première, Kubernetes peut attendre quelques minutes avant de réessayer. Pour ne pas attendre : <code>kubectl -n demo-quota rollout restart deploy/catalogue</code>.</p>
+<div class="question"><b>Question.</b> Si le modèle propose <code>ajuster_replicas</code>, que se passe-t-il ?</div>
+<details class="reponse"><summary>Réponse</summary><p>Les garde-fous refusent si seul <code>demo</code> est dans les namespaces autorisés : <code>demo-quota</code> n'y est pas. Et sur le fond, réduire les réplicas fait taire l'alerte sans dire si l'application a assez de pods : c'est une décision humaine.</p></details>
+
+<h4>Panne 3 — Tâches : la sauvegarde que personne ne regarde</h4>
+<label class="etape"><input type="checkbox"><span>Provoquer, lire l'enquête, réparer</span></label>
+<div class="bloc"><pre><code>kubectl apply -f manifests/scenarios/12-tache.yaml        # toutes les 2 minutes
+kubectl -n demo get cronjob,jobs</code></pre></div>
+<p>L'agent doit trouver le code de sortie 2 et la variable <code>BUCKET</code> absente. Réparez, puis supprimez les anciennes exécutions pour que l'alerte se résolve :</p>
+<div class="bloc"><pre><code>kubectl -n demo set env cronjob/sauvegarde BUCKET=s3://sauvegardes-tp
+kubectl -n demo get jobs -o name | grep sauvegarde | xargs kubectl -n demo delete</code></pre></div>
+
+<h4>Panne 4 — Stockage : un volume presque plein</h4>
+<label class="etape"><input type="checkbox"><span>Provoquer, lire l'enquête, réparer</span></label>
+<p>Sur le <b>nœud</b> où tournera le pod, créez un petit disque de 100 Mo en mémoire :</p>
+<div class="bloc"><pre><code>sudo mkdir -p /mnt/tp-volume && sudo mount -t tmpfs -o size=100m tmpfs /mnt/tp-volume
+export NOEUD=$(kubectl get nodes -o jsonpath='{.items[0].metadata.labels.kubernetes\.io/hostname}'); echo $NOEUD
+sed "s/NOM_DU_NOEUD/$NOEUD/" manifests/scenarios/13-volume.yaml | kubectl apply -f -</code></pre></div>
+<p>L'agent doit dire deux choses : le volume <code>journaux</code> est à 92 %, et sa StorageClass <b>ne permet pas</b> de l'agrandir. Il faut donc faire de la place, et prévoir une rotation des journaux :</p>
+<div class="bloc"><pre><code>kubectl -n demo exec deploy/journaux -- sh -c ': > /journaux/app.log'</code></pre></div>
+
+<h4>Panne 5 — Nœuds : NotReady, puis disque presque plein</h4>
+<label class="etape"><input type="checkbox"><span>Un nœud qui ne donne plus de nouvelles</span></label>
+<div class="bloc"><pre><code>kubectl apply -f manifests/scenarios/14-noeud-fantome.yaml
+kubectl get nodes                                         # noeud-fantome NotReady au bout d'une minute</code></pre></div>
+<p>Ce nœud n'a pas de machine : c'est la façon la plus sûre de voir cette alerte sans arrêter un vrai nœud. L'agent doit remarquer <code>NodeStatusNeverUpdated</code> : ce nœud n'a <b>jamais</b> donné de nouvelles. Sur un vrai nœud arrêté, la raison serait <code>NodeStatusUnknown</code>. Réparez : <code>kubectl delete node noeud-fantome</code>.</p>
+<label class="etape"><input type="checkbox"><span>Un disque presque plein, sans remplir le disque</span></label>
+<p>Remplir le disque d'un nœud peut arrêter tout le cluster. On abaisse plutôt le <b>seuil</b> de la règle, sous le remplissage actuel (<code>df -h /</code> sur le nœud) :</p>
+<div class="bloc"><pre><code>sed 's/) &gt; 85/) &gt; 5/' manifests/objets/regles.yaml | kubectl apply -f -        # seuils disque et volume à 5 %
+kubectl apply -f manifests/objets/regles.yaml                                  # après lecture : remettre 85 %</code></pre></div>
+
+<h4>Panne 6 — Certificats : il expire dans 5 jours</h4>
+<label class="etape"><input type="checkbox"><span>Provoquer, lire l'enquête, réparer</span></label>
+<div class="bloc"><pre><code>./manifests/scenarios/15-certificat.sh 5
+# après lecture : renouveler pour un an
+./manifests/scenarios/15-certificat.sh 365</code></pre></div>
+<div class="question"><b>Question.</b> L'agent connaît la date d'expiration, l'émetteur et le nom du certificat. A-t-il lu le Secret <code>vitrine-tls</code> ?</div>
+<details class="reponse"><summary>Réponse</summary><p>Non, et il n'en a pas le droit : le Secret contient aussi la <b>clé privée</b>. L'outil se connecte au Service en HTTPS et regarde le certificat présenté, comme un navigateur. Un certificat est public, sa clé ne l'est pas. Le nom du Secret, lui, se lit dans la description du pod.</p></details>
+
+<label class="etape"><input type="checkbox"><span>Nettoyer</span></label>
+<div class="bloc"><pre><code>kubectl delete -f manifests/scenarios/10-service.yaml -f manifests/scenarios/11-quota.yaml -f manifests/scenarios/12-tache.yaml \
+  -f manifests/scenarios/13-volume.yaml -f manifests/scenarios/14-noeud-fantome.yaml --ignore-not-found
+kubectl -n demo delete deploy,svc,cm,probe vitrine --ignore-not-found; kubectl -n demo delete secret vitrine-tls --ignore-not-found
+sudo umount /mnt/tp-volume                                # sur le nœud</code></pre></div>
+<table>
+<tr><th>Si ça ne marche pas</th><th>Vérifiez</th></tr>
+<tr><td>Aucune alerte de Service ni de certificat</td><td>Prometheus, menu <b>Targets</b> : la cible <code>tp-services</code> doit exister. Sinon, le label <code>release</code> des Probe ne porte pas le nom de votre installation Helm (<code>helm -n monitoring list</code>)</td></tr>
+<tr><td>Aucune alerte de volume</td><td>Requête <code>kubelet_volume_stats_used_bytes{namespace="demo"}</code>. Vide : le tmpfs n'était pas monté avant le pod, ou le volume est de classe <code>local-path</code>, que le kubelet ne mesure pas</td></tr>
+<tr><td>L'alerte est active, mais aucun incident dans la console</td><td>Logs de l'agent : « ignorée : pas de pod » signifie que son image date d'avant cette partie</td></tr>
+<tr><td>« Diagnostic avec les faits collectés par le code »</td><td>L'enquête MCP a échoué ou est désactivée. Sans elle, l'agent ne connaît que l'alerte et les événements : cette partie a besoin de MCP</td></tr>
+</table>
 
 <h2 id="s4"><span class="n">4</span>Le même serveur dans d'autres clients</h2>
 <p>Le serveur ne sait pas qui l'appelle. Branchez-le à un assistant de code ou de chat : ses outils y deviennent disponibles sans une ligne de code de plus.</p>
@@ -761,7 +870,7 @@ kubectl -n agent-ia exec deploy/enqueteur -- touch /srv/essai                   
 <details class="reponse"><summary>Corrigé du défi 1 — l'outil top_pods</summary>
 <p>Le code est dans <code>corrections/top_pods.py</code>. Copiez la fonction dans <code>serveur/serveur.py</code>, juste après <code>requete_prometheus</code>, en ajoutant le décorateur <code>@mcp.tool(annotations=LECTURE)</code>. Points à remarquer : le namespace est <b>validé</b> avant d'entrer dans la requête PromQL (sinon un modèle ou un client pourrait y injecter n'importe quelle requête), et la docstring dit <b>quand</b> utiliser l'outil (« problème de mémoire, OOMKilled ») : c'est elle que lit le modèle. Il faut Prometheus du TP1.</p>
 <div class="bloc"><pre><code>cd ~/TP2-agent-ia-mcp
-export IMAGE_MCP=registry.efi-academy.com/$CANDIDAT/mcp-k8s:1.3      # nouvelle version
+export IMAGE_MCP=registry.efi-academy.com/$CANDIDAT/mcp-k8s:1.4      # nouvelle version
 docker build --platform linux/amd64 -f serveur/Dockerfile -t $IMAGE_MCP . && docker push $IMAGE_MCP
 kubectl -n agent-ia set image deploy/mcp-k8s mcp=$IMAGE_MCP && kubectl -n agent-ia rollout status deploy/mcp-k8s
 # Inspector : reconnecter → Tools → top_pods (namespace demo)
@@ -788,17 +897,18 @@ cd ~/TP2-agent-ia-mcp && python -m corrections.validation --namespace demo --pod
 <h3>Bilan : avez-vous tout fait ?</h3>
 <table>
 <tr><th>Partie</th><th>Étape</th><th>Preuve que c'est fait</th></tr>
-<tr><td>1</td><td>Environnement Python et tests</td><td><code>42 passed</code></td></tr>
+<tr><td>1</td><td>Environnement Python et tests</td><td><code>50 passed</code></td></tr>
 <tr><td>2</td><td>Image, secret Harbor, déploiement</td><td><code>mcp-k8s</code> en <code>Running 1/1</code>, <code>curl … initialize</code> renvoie <code>k8s-incidents</code></td></tr>
-<tr><td>2</td><td>MCP Inspector</td><td>Connected, Tools (9), un <code>tools/call</code> dans Messages</td></tr>
+<tr><td>2</td><td>MCP Inspector</td><td>Connected, Tools (10), un <code>tools/call</code> dans Messages</td></tr>
 <tr><td>3</td><td>Enquête sur <code>web</code></td><td>Conclusion : image introuvable, action <code>revenir_version_precedente</code></td></tr>
 <tr><td>3</td><td>Trois enquêtes comparées</td><td>Tableau outils / appels / durée / justesse pour <code>--pod</code>, <code>--namespace</code>, <code>--alertes</code></td></tr>
 <tr><td>3.3</td><td>Panne de stockage</td><td>L'enquête remonte jusqu'à la StorageClass absente grâce à <code>lire_ressource</code></td></tr>
+<tr><td>3.4</td><td>Six pannes sans pod en erreur</td><td>Service, quota, tâche, volume, nœud, certificat : cause juste et commande manuelle, rien d'appliqué</td></tr>
 <tr><td>4</td><td>VS Code ou Claude Desktop</td><td>L'assistant liste les pods en erreur avec les outils du serveur</td></tr>
 <tr><td>5</td><td>Trois chemins d'écriture</td><td>Appliqué, refusé par vous, refusé par les garde-fous</td></tr>
 <tr><td>6</td><td>Droits réels</td><td>Les quatre <code>kubectl auth can-i</code> et la réponse à la question</td></tr>
 <tr><td>7</td><td>Mémoire et planification</td><td>Un plan suivi (<code>_plan</code>), un souvenir rappelé à la 2e enquête, le piège du souvenir faux analysé, le tableau v1 / plan / plan + mémoire</td></tr>
-<tr><td>Défis</td><td><code>top_pods</code>, comparaison de modèles, point de validation</td><td>Tools (13) et l'agent qui appelle <code>top_pods</code> seul ; tableau de <code>comparer_modeles.sh</code> ; deux confirmations au clavier</td></tr>
+<tr><td>Défis</td><td><code>top_pods</code>, comparaison de modèles, point de validation</td><td>Tools (14) et l'agent qui appelle <code>top_pods</code> seul ; tableau de <code>comparer_modeles.sh</code> ; deux confirmations au clavier</td></tr>
 <tr><td>Fin</td><td>Remise à zéro</td><td>Écriture désactivée, <code>web</code> sain, <code>traitement-lots</code> supprimé</td></tr>
 </table>
 <h3>À rendre</h3>

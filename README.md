@@ -27,9 +27,10 @@ VS Code, Claude Desktop ──┘      (NodePort 30882)        (code du TP1 : tp
 
 | Dossier | Contenu |
 |---|---|
-| `serveur/` | Serveur MCP (FastMCP) : outils de lecture, dont `lire_ressource`, générique mais borné (`ressources.py`), outils d'écriture avec garde-fous et confirmation humaine, ressource, prompt ; Dockerfile |
+| `serveur/` | Serveur MCP (FastMCP) : outils de lecture, dont `lire_ressource`, générique mais borné (`ressources.py`), et `decrire_objet` pour tout ce qui n'est pas un pod (`objets.py`), outils d'écriture avec garde-fous et confirmation humaine, ressource, prompt ; Dockerfile |
 | `tp1/app/` | Code du TP1 réutilisé par le serveur : collecte des faits, garde-fous, actions (`k8s.py`, `config.py`) |
 | `agent/` | La boucle LangGraph seule, pour l'apprendre dans le terminal (`enqueteur.py`), version avec mémoire longue et plan (`enqueteur_plus.py`, `memoire.py`), agent en code mode avec son bac à sable (`code_mode.py`), service pour la console du TP1 (`service.py`, `Dockerfile`, partie 8.5) |
+| `manifests/objets/` | Partie 3.4 : règles d'alerte et sonde pour les Services, nœuds, volumes, Deployments, tâches et certificats (pannes : `manifests/scenarios/10-` à `15-`) |
 | `serveur-officiel/` | TP2' : `kubernetes-mcp-server` (serveur tout fait) sur le même agent, avec un modèle OpenAI : manifeste, quatre niveaux de sécurité, `niveau.sh`, `verifier.py`, données pièges |
 | `clients/` | Configuration MCP pour VS Code et Claude Desktop |
 | `corrections/` | Corrigés des défis : outil `top_pods`, comparaison de modèles, point de validation humaine |
@@ -44,7 +45,7 @@ Tests locaux (sans cluster) :
 ```bash
 python3 -m venv .venv && . .venv/bin/activate
 pip install -r serveur/requirements.txt -r agent/requirements.txt pytest anyio
-python -m pytest -q tests      # 42 passed, 1 skipped (l'outil du TP3 a besoin du module rag)
+python -m pytest -q tests      # 50 passed, 1 skipped (l'outil du TP3 a besoin du module rag)
 ```
 
 Image du serveur, construite depuis la racine du dépôt :
