@@ -12,6 +12,7 @@ import json
 import os
 import re
 import time
+import uuid
 
 from langchain_core.messages import AIMessage, HumanMessage, SystemMessage, ToolMessage
 from langchain_mcp_adapters.client import MultiServerMCPClient
@@ -33,12 +34,31 @@ Ta DERNIÈRE réponse, sans appel d'outil, est uniquement ce JSON :
   "parametres": {{}}, "commande_manuelle": "kubectl ...", "runbook": "titre ou null"}}"""
 
 
+def recuperer_appels(message: AIMessage, noms: set[str]) -> AIMessage:
+    """Certains modèles (qwen2.5-coder, par exemple) écrivent l'appel d'outil en texte au lieu de le déclencher :
+    {"name": "decrire_pod", "arguments": {...}}. On le retrouve dans la réponse et on en refait un vrai appel."""
+    if message.tool_calls or not isinstance(message.content, str):
+        return message
+    appels, texte, i = [], message.content, 0
+    while (i := texte.find("{", i)) != -1:
+        try:
+            objet, fin = json.JSONDecoder(strict=False).raw_decode(texte[i:])
+        except json.JSONDecodeError:
+            i += 1
+            continue
+        if objet.get("name") in noms and isinstance(objet.get("arguments"), dict):
+            appels.append({"name": objet["name"], "args": objet["arguments"], "id": f"texte-{uuid.uuid4().hex[:8]}"})
+        i += fin
+    return AIMessage("", tool_calls=appels, usage_metadata=message.usage_metadata) if appels else message
+
+
 def construire_graphe(modele, outils):
     """Le graphe ReAct, écrit à la main pour voir la boucle : modele → (outils → modele)* → fin."""
     modele_outille = modele.bind_tools(outils)
+    noms = {t.name for t in outils}
 
-    def appeler_modele(etat: MessagesState) -> dict:
-        return {"messages": [modele_outille.invoke(etat["messages"])]}
+    async def appeler_modele(etat: MessagesState) -> dict:      # async : une enquête arrêtée libère le modèle
+        return {"messages": [recuperer_appels(await modele_outille.ainvoke(etat["messages"]), noms)]}
 
     def suite(etat: MessagesState) -> str:
         dernier = etat["messages"][-1]
@@ -74,11 +94,15 @@ async def outils_lecture(session):
     return [t for t in await load_mcp_tools(session) if t.name in lecture]
 
 
-async def enqueter(session, modele, consigne: str, max_etapes: int = 20, rappels=None, afficher=print) -> dict:
+async def enqueter(session, modele, consigne: str, max_etapes: int = 20, rappels=None, afficher=print,
+                   evenement=None) -> dict:
+    """afficher : le journal lisible du terminal. evenement(dict) : les mêmes étapes en données, pour la console (partie 8.5)."""
+    evenement = evenement or (lambda _: None)
     outils = await outils_lecture(session)
+    evenement({"type": "outils", "noms": sorted(t.name for t in outils)})
     afficher(f"Outils disponibles : {', '.join(sorted(t.name for t in outils))}")
     graphe = construire_graphe(modele, outils)
-    debut, appels = time.time(), 0
+    debut, appels, vus = time.time(), 0, 0
     etat_final = None
     config = {"recursion_limit": max_etapes, "callbacks": rappels or []}
     limite_atteinte = False
@@ -86,17 +110,22 @@ async def enqueter(session, modele, consigne: str, max_etapes: int = 20, rappels
         async for etat in graphe.astream({"messages": [SystemMessage(SYSTEME), HumanMessage(consigne)]},
                                          config=config, stream_mode="values"):
             etat_final = etat
-            dernier = etat["messages"][-1]
-            if isinstance(dernier, AIMessage) and dernier.tool_calls:
-                for appel in dernier.tool_calls:
-                    appels += 1
-                    afficher(f"  → {appel['name']}({json.dumps(appel['args'], ensure_ascii=False)})")
-            elif isinstance(dernier, ToolMessage):
-                afficher(f"    ← {str(dernier.content)[:160].replace(chr(10), ' ')}")
+            for m in etat["messages"][vus:]:      # un tour peut ajouter plusieurs résultats d'outils d'un coup
+                if isinstance(m, AIMessage) and m.tool_calls:
+                    for appel in m.tool_calls:
+                        appels += 1
+                        afficher(f"  → {appel['name']}({json.dumps(appel['args'], ensure_ascii=False)})")
+                        evenement({"type": "appel", "outil": appel["name"], "arguments": appel["args"]})
+                elif isinstance(m, ToolMessage):
+                    texte = texte_de(m.content)
+                    afficher(f"    ← {texte[:160].replace(chr(10), ' ')}")
+                    evenement({"type": "resultat", "outil": m.name, "texte": texte, "caracteres": len(texte)})
+            vus = len(etat["messages"])
     except GraphRecursionError:
         # garde-fou de boucle atteint : au lieu de planter, on demande au modèle de conclure avec ce qu'il a,
         # SANS outils. Si l'état s'arrête sur une demande d'outil restée sans réponse, on la retire.
         limite_atteinte = True
+        evenement({"type": "limite", "etapes": max_etapes})
         afficher(f"  ! limite de {max_etapes} étapes atteinte : conclusion forcée avec les preuves déjà réunies")
         messages = list(etat_final["messages"])
         if isinstance(messages[-1], AIMessage) and messages[-1].tool_calls:
@@ -113,6 +142,13 @@ async def enqueter(session, modele, consigne: str, max_etapes: int = 20, rappels
     return conclusion
 
 
+def texte_de(contenu) -> str:
+    """Le texte d'un message : une chaîne, ou une liste de blocs {"type": "text", "text": …} (format des outils MCP)."""
+    if isinstance(contenu, str):
+        return contenu
+    return "\n".join(b.get("text", "") if isinstance(b, dict) else str(b) for b in contenu)
+
+
 def couts(messages) -> dict:
     """Tours du modèle et tokens consommés (usage_metadata des réponses ; 0 si le moteur ne le fournit pas)."""
     reponses = [m for m in messages if isinstance(m, AIMessage)]
@@ -121,9 +157,11 @@ def couts(messages) -> dict:
                         "sortie": sum((m.usage_metadata or {}).get("output_tokens", 0) for m in reponses)}}
 
 
-def modele_ollama():
+def modele_ollama(nom: str | None = None):
     from langchain_ollama import ChatOllama
-    return ChatOllama(model=os.environ.get("OLLAMA_MODELE", "qwen2.5:7b"),
+    return ChatOllama(model=nom or os.environ.get("OLLAMA_MODELE", "qwen2.5:7b"),
+                      # au-delà de son contexte (souvent 4096 tokens par défaut), Ollama coupe le début sans prévenir
+                      num_ctx=int(os.environ.get("OLLAMA_CONTEXTE", "8192")),
                       base_url=os.environ.get("OLLAMA_URL", "http://172.16.3.60:11434"),
                       temperature=float(os.environ.get("TEMPERATURE", "0.1")))
 

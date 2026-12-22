@@ -24,10 +24,11 @@ VS Code, Claude Desktop ──┘      (NodePort 30882)        (code du TP1 : tp
 |---|---|
 | `serveur/` | Serveur MCP (FastMCP) : outils de lecture, outils d'écriture avec garde-fous et confirmation humaine, ressource, prompt ; Dockerfile |
 | `tp1/app/` | Code du TP1 réutilisé par le serveur : collecte des faits, garde-fous, actions (`k8s.py`, `config.py`) |
-| `agent/` | Agent enquêteur LangGraph (`enqueteur.py`), version avec mémoire longue et plan (`enqueteur_plus.py`, `memoire.py`), agent en code mode avec son bac à sable (`code_mode.py`) |
+| `agent/` | Agent enquêteur LangGraph (`enqueteur.py`), version avec mémoire longue et plan (`enqueteur_plus.py`, `memoire.py`), agent en code mode avec son bac à sable (`code_mode.py`), service pour la console du TP1 (`service.py`, `Dockerfile`, partie 8.5) |
 | `clients/` | Configuration MCP pour VS Code et Claude Desktop |
 | `corrections/` | Corrigés des défis : outil `top_pods`, comparaison de modèles, point de validation humaine |
 | `manifests/serveur-mcp.yaml` | Namespace, RBAC, ConfigMap, Deployment et Service (NodePort 30882) du serveur MCP |
+| `manifests/enqueteur.yaml` | Service enquêteur isolé : aucun droit Kubernetes, NetworkPolicy, système de fichiers en lecture seule |
 | `manifests/scenarios/` | Applications à casser (les mêmes qu'au TP1) |
 | `tests/` | Tests sans cluster : vrai client MCP en mémoire, Kubernetes simulé |
 | `tp/` | Source de l'énoncé et `build.py` qui régénère `index.html` |
@@ -37,7 +38,7 @@ Tests locaux (sans cluster) :
 ```bash
 python3 -m venv .venv && . .venv/bin/activate
 pip install -r serveur/requirements.txt -r agent/requirements.txt pytest anyio
-python -m pytest -q tests      # 25 passed, 1 skipped (l'outil du TP3 a besoin du module rag)
+python -m pytest -q tests      # 28 passed, 1 skipped (l'outil du TP3 a besoin du module rag)
 ```
 
 Image du serveur, construite depuis la racine du dépôt :

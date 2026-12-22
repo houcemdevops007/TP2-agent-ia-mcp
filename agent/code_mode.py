@@ -111,7 +111,7 @@ async def bac_a_sable(script: str, code_api: str, appeler_outil, autorises: set[
     proc = await asyncio.create_subprocess_exec(
         sys.executable, "-I", "-S", "-c", source, env={}, cwd="/tmp",
         stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, limit=2**22)
-    sortie, appels, octets_outils, erreur = [], [], 0, None
+    sortie, appels, details, octets_outils, erreur = [], [], [], 0, None
 
     async def dialoguer():
         nonlocal octets_outils
@@ -131,6 +131,7 @@ async def bac_a_sable(script: str, code_api: str, appeler_outil, autorises: set[
                 try:
                     resultat = await appeler_outil(nom, demande["arguments"])
                     octets_outils += len(resultat)
+                    details.append({"outil": nom, "arguments": demande["arguments"], "caracteres": len(resultat)})
                     reponse = {"resultat": resultat}
                 except Exception as e:  # noqa: BLE001 — l'erreur de l'outil est rendue au script
                     reponse = {"erreur": f"{type(e).__name__}: {e}"}
@@ -143,13 +144,16 @@ async def bac_a_sable(script: str, code_api: str, appeler_outil, autorises: set[
     except asyncio.TimeoutError:
         proc.kill()
         erreur = f"script arrêté : plus de {DUREE_MAX_S} s"
+    except asyncio.CancelledError:          # enquête arrêtée depuis la console : ne pas laisser le script derrière soi
+        proc.kill()
+        raise
     stderr = (await proc.stderr.read()).decode(errors="replace").strip()
     if proc.returncode and not erreur:
         erreur = stderr.splitlines()[-1] if stderr else f"code de sortie {proc.returncode}"
     texte = "".join(sortie)
     if len(texte) > SORTIE_MAX:
         texte = texte[:SORTIE_MAX] + f"\n[… sortie tronquée à {SORTIE_MAX} caractères : affichez moins]"
-    return {"sortie": texte, "appels": appels, "octets_outils": octets_outils, "erreur": erreur}
+    return {"sortie": texte, "appels": appels, "details": details, "octets_outils": octets_outils, "erreur": erreur}
 
 
 # ================================================================= 3. l'agent
@@ -176,10 +180,13 @@ async def outils_lecture_mcp(session) -> list:
     return [t for t in (await session.list_tools()).tools if t.annotations and t.annotations.readOnlyHint]
 
 
-async def enqueter_en_code(session, modele, consigne: str, max_etapes: int = 10, rappels=None, afficher=print) -> dict:
+async def enqueter_en_code(session, modele, consigne: str, max_etapes: int = 10, rappels=None, afficher=print,
+                           evenement=None) -> dict:
+    evenement = evenement or (lambda _: None)
     outils = await outils_lecture_mcp(session)
     autorises = {t.name for t in outils}
     signatures, code_api = generer_api(outils)
+    evenement({"type": "api", "noms": sorted(autorises), "signatures": signatures})
     afficher(f"API générée : {', '.join(sorted(autorises))}")
     stats = {"executions": 0, "appels": 0, "octets_outils": 0, "octets_modele": 0}
 
@@ -194,11 +201,14 @@ async def enqueter_en_code(session, modele, consigne: str, max_etapes: int = 10,
         """Exécute un script Python dans le bac à sable ; renvoie ce qu'il affiche."""
         stats["executions"] += 1
         afficher("  ┌ script\n" + textwrap.indent(script.strip(), "  │ "))
+        evenement({"type": "script", "numero": stats["executions"], "code": script.strip()})
         r = await bac_a_sable(script, code_api, appeler_outil, autorises)
         stats["appels"] += len(r["appels"])
         stats["octets_outils"] += r["octets_outils"]
         rendu = r["sortie"] + (f"\nERREUR : {r['erreur']}" if r["erreur"] else "")
         stats["octets_modele"] += len(rendu)
+        evenement({"type": "sortie", "texte": r["sortie"], "erreur": r["erreur"], "appels": r["details"],
+                   "caracteres_lus": r["octets_outils"], "caracteres_au_modele": len(rendu)})
         afficher(f"  └ {len(r['appels'])} appel(s) d'outils, {r['octets_outils']} caractères lus, "
                  f"{len(rendu)} renvoyés au modèle" + (f", erreur : {r['erreur']}" if r["erreur"] else ""))
         return rendu or "(le script n'a rien affiché : utilisez print)"
@@ -216,6 +226,7 @@ async def enqueter_en_code(session, modele, consigne: str, max_etapes: int = 10,
             etat_final = etat
     except GraphRecursionError:
         limite = True
+        evenement({"type": "limite", "etapes": max_etapes})
         afficher(f"  ! limite de {max_etapes} étapes atteinte : conclusion forcée")
         messages = list(etat_final["messages"])
         if isinstance(messages[-1], AIMessage) and messages[-1].tool_calls:
@@ -233,11 +244,15 @@ async def enqueter_en_code(session, modele, consigne: str, max_etapes: int = 10,
 
 # ================================================================= 4. comparaison avec l'agent ReAct
 
-async def comparer(session, fabrique_modele, consigne: str, rappels=None) -> dict:
-    """La même consigne aux deux agents ; renvoie les deux conclusions (coûts dans les champs _…)."""
+async def comparer(session, fabrique_modele, consigne: str, rappels=None, evenement=None) -> dict:
+    """La même consigne aux deux agents ; renvoie les deux conclusions (coûts dans les champs _…).
+    evenement(agent, dict) : reçoit les étapes de chacun (service de la partie 8.5)."""
+    suivre = (lambda agent: lambda e: evenement(agent, e)) if evenement else (lambda agent: None)
     from agent import enqueteur
-    res_react = await enqueteur.enqueter(session, fabrique_modele(), consigne, 30, rappels, afficher=lambda *_: None)
-    res_code = await enqueter_en_code(session, fabrique_modele(), consigne, 10, rappels, afficher=lambda *_: None)
+    res_react = await enqueteur.enqueter(session, fabrique_modele(), consigne, 30, rappels, afficher=lambda *_: None,
+                                         evenement=suivre("react"))
+    res_code = await enqueter_en_code(session, fabrique_modele(), consigne, 10, rappels, afficher=lambda *_: None,
+                                      evenement=suivre("code"))
     return {"react": res_react, "code": res_code}
 
 

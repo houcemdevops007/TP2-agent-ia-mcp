@@ -1,0 +1,92 @@
+# TP2, partie 8.5 — le service enquêteur : il exécute les agents (et le code écrit par le modèle) pour la console du TP1.
+# Remplacer IMAGE_ENQUETEUR (sed, étape « Déployer »). Aucun RBAC : ce pod n'a aucun droit sur le cluster.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: enqueteur
+  namespace: agent-ia
+data:
+  MCP_URL: http://mcp-k8s.agent-ia.svc:8080/mcp
+  OLLAMA_URL: http://172.16.3.60:11434
+  OLLAMA_MODELE: qwen2.5:7b
+  OLLAMA_CONTEXTE: "8192"
+  ENQUETE_DUREE_MAX_S: "1200"
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: enqueteur
+  namespace: agent-ia
+spec:
+  replicas: 1                                # enquêtes en mémoire : un seul réplica
+  selector:
+    matchLabels: {app: enqueteur}
+  template:
+    metadata:
+      labels: {app: enqueteur}
+    spec:
+      automountServiceAccountToken: false    # pas de jeton Kubernetes dans le pod
+      enableServiceLinks: false              # pas d'adresses des autres Services dans l'environnement
+      imagePullSecrets:
+        - name: harbor
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65534
+        seccompProfile: {type: RuntimeDefault}
+      containers:
+        - name: enqueteur
+          image: IMAGE_ENQUETEUR
+          imagePullPolicy: Always
+          envFrom:
+            - configMapRef: {name: enqueteur}
+          ports:
+            - containerPort: 8080
+          readinessProbe:
+            httpGet: {path: /sante, port: 8080}
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: {drop: [ALL]}
+          volumeMounts:
+            - {name: tmp, mountPath: /tmp}   # seul endroit accessible en écriture
+          resources:
+            requests: {cpu: 50m, memory: 192Mi}
+            limits: {cpu: "1", memory: 768Mi}   # l'agent + un script (256 Mo au plus)
+      volumes:
+        - name: tmp
+          emptyDir: {sizeLimit: 32Mi}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: enqueteur
+  namespace: agent-ia
+spec:                                        # ClusterIP : joignable seulement depuis le cluster
+  selector: {app: enqueteur}
+  ports:
+    - {port: 8080, targetPort: 8080}
+---
+# Même si un script sortait du bac à sable Python, le pod ne peut joindre que trois adresses.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: enqueteur
+  namespace: agent-ia
+spec:
+  podSelector:
+    matchLabels: {app: enqueteur}
+  policyTypes: [Ingress, Egress]
+  ingress:
+    - from:                                  # seule la console du TP1 peut demander une enquête
+        - podSelector: {matchLabels: {app: agent-ia-console}}
+      ports: [{port: 8080}]
+  egress:
+    - to:                                    # 1. le serveur MCP
+        - podSelector: {matchLabels: {app: mcp-k8s}}
+      ports: [{port: 8080}]
+    - to:                                    # 2. Ollama (adapter l'adresse si vous changez OLLAMA_URL)
+        - ipBlock: {cidr: 172.16.3.60/32}
+      ports: [{port: 11434}]
+    - to:                                    # 3. le DNS du cluster
+        - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: kube-system}}
+      ports: [{port: 53, protocol: UDP}, {port: 53, protocol: TCP}]
