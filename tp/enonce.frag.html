@@ -124,6 +124,7 @@ npx @modelcontextprotocol/inspector</code></pre></div>
 <tr><td><b>Garde-fou de boucle</b></td><td><code>recursion_limit</code> : nombre maximal d'étapes, contre un modèle qui tourne en rond</td></tr>
 <tr><td><b>Lecture seule</b></td><td><code>outils_lecture()</code> ne donne au modèle que les outils marqués <code>readOnlyHint</code></td></tr>
 </table>
+<p><b>ReAct</b> vient de <i>Reasoning + Acting</i> (raisonner, puis agir) ; rien à voir avec React, la bibliothèque JavaScript. ReAct est la <b>méthode</b>, LangGraph est la <b>bibliothèque</b> qui fait tourner la boucle, MCP fournit les outils. À l'étape 8.5.6, vous verrez cette boucle tourner dans la console.</p>
 <label class="etape"><input type="checkbox"><span>Se placer à la racine du dépôt, venv activé</span></label>
 <div class="bloc"><pre><code>cd ~/TP2-agent-ia-mcp && . .venv/bin/activate     # le venv créé en partie 1
 export IP_NOEUD=$(kubectl get nodes -o jsonpath='{.items[0].status.addresses[?(@.type=="InternalIP")].address}')
@@ -363,7 +364,7 @@ python -m agent.code_mode --question "Quels sont les 3 pods en erreur qui redém
 
 <h3 id="s8-5">8.5 Voir l'enquête dans la console du TP1</h3>
 <p>Jusqu'ici, l'enquête s'affiche dans votre terminal. On la met maintenant dans la console : vous posez une question, vous voyez le script du modèle, les outils appelés, la conclusion et la comparaison ReAct / code mode. Il faut la console du TP1 (partie 9).</p>
-<figure class="schema"><a href="assets/tp2-enquete-console.png" target="_blank" rel="noopener"><img src="assets/tp2-enquete-console.png" alt="Page Enquête MCP de la console : tableau comparant ReAct et code mode (appels d'outils, tours du modèle, caractères lus, tokens, durée), puis deux colonnes ; à gauche les appels d'outils de l'agent ReAct un par un, à droite le script Python écrit par le modèle, les deux appels qu'il a faits, le texte reçu par le modèle et la conclusion" width="1174" height="1290" loading="lazy"></a><figcaption style="font-size:.88rem;color:var(--doux);margin-top:6px">La même question aux deux agents (données d'exemple : vos chiffres seront différents, et vos durées bien plus longues).</figcaption></figure>
+<figure class="schema"><a href="assets/tp2-enquete-console.png" target="_blank" rel="noopener"><img src="assets/tp2-enquete-console.png" alt="Page Enquête MCP de la console : tableau comparant ReAct et code mode (appels d'outils, tours du modèle, caractères lus, tokens, durée), puis deux colonnes avec le graphe LangGraph (START, modele, outils, END) en haut de chacune ; à gauche les appels d'outils de l'agent ReAct un par un, à droite le script Python écrit par le modèle, les deux appels qu'il a faits, le texte reçu par le modèle et la conclusion" width="1174" height="1670" loading="lazy"></a><figcaption style="font-size:.88rem;color:var(--doux);margin-top:6px">La même question aux deux agents (données d'exemple : vos chiffres seront différents, et vos durées bien plus longues).</figcaption></figure>
 
 <h4>Qui fait quoi</h4>
 <div class="bloc"><pre><code>Navigateur
@@ -419,9 +420,9 @@ kubectl -n agent-ia rollout status deploy/enqueteur
 kubectl -n agent-ia get deploy mcp-k8s enqueteur agent-ia-console      # les trois à 1/1</code></pre></div>
 
 <label class="etape"><input type="checkbox"><span>8.5.4 Mettre à jour la console</span></label>
-<p>Le menu de la console doit contenir <b>Enquête MCP</b>. Sinon, votre image est plus ancienne que cette partie :</p>
+<p>Le menu de la console doit contenir <b>Enquête MCP</b>, et une enquête doit afficher le schéma de la boucle. Sinon, votre image est plus ancienne que cette partie :</p>
 <div class="bloc"><pre><code>cd ~/TP1-agent-k8s-incidents && git pull
-export IMAGE_CONSOLE=registry.efi-academy.com/$CANDIDAT/agent-ia-console:1.3
+export IMAGE_CONSOLE=registry.efi-academy.com/$CANDIDAT/agent-ia-console:1.4
 docker build --platform linux/amd64 -f console/Dockerfile -t $IMAGE_CONSOLE . && docker push $IMAGE_CONSOLE
 sed "s#IMAGE_CONSOLE#$IMAGE_CONSOLE#" manifests/05-console.yaml | kubectl apply -f -
 kubectl -n agent-ia rollout status deploy/agent-ia-console</code></pre></div>
@@ -438,7 +439,22 @@ kubectl -n agent-ia rollout status deploy/agent-ia-console</code></pre></div>
 <p>Depuis la fiche d'un incident, le bouton <b>Enquêter avec MCP (TP2)</b> prépare la question avec le nom du pod en panne.</p>
 <div class="note"><b>Comment lire la comparaison.</b> La ligne la plus parlante est « Caractères d'outils lus par le modèle » : en ReAct, tout ce que les outils renvoient ; en code mode, seulement ce que le script affiche. L'écart se creuse avec le nombre de pods. Comparez toujours aussi la <b>conclusion</b> : une enquête moins chère mais fausse n'a rien gagné.</div>
 
-<label class="etape"><input type="checkbox"><span>8.5.6 Vérifier l'isolation</span></label>
+<label class="etape"><input type="checkbox"><span>8.5.6 Voir tourner la boucle LangGraph</span></label>
+<p>En haut de chaque colonne, le schéma est le graphe de la partie 3, tel que <code>construire_graphe</code> le déclare. Pendant l'enquête, le nœud en cours est coloré. À la fin, <b>Rejouer la boucle</b> repasse toutes les étapes, et ◀ ▶ avancent une par une. Le tour correspondant est surligné dans la liste, en dessous.</p>
+<table>
+<tr><th>Sur le schéma</th><th>Dans <code>agent/enqueteur.py</code></th><th>Ce qui se passe</th></tr>
+<tr><td><code>START → modele</code></td><td><code>add_edge(START, "modele")</code></td><td>La question entre dans le graphe</td></tr>
+<tr><td>Nœud <code>modele</code></td><td><code>appeler_modele</code></td><td><b>Raisonner</b> : le modèle relit toute la conversation et décide</td></tr>
+<tr><td>Flèche « outil demandé »</td><td><code>suite()</code> renvoie <code>"outils"</code></td><td>La réponse contient des appels d'outils</td></tr>
+<tr><td>Nœud <code>outils</code></td><td><code>ToolNode(outils)</code></td><td><b>Agir</b> : les appels partent vers le serveur MCP</td></tr>
+<tr><td>Flèche « résultats »</td><td><code>add_edge("outils", "modele")</code></td><td><b>Observer</b> : les résultats s'ajoutent aux messages, un nouveau tour commence</td></tr>
+<tr><td>Flèche « plus d'outil demandé »</td><td><code>suite()</code> renvoie <code>END</code></td><td>Le modèle a répondu sans appel d'outil : c'est la conclusion</td></tr>
+</table>
+<p>Lancez <b>Les deux</b> et comparez les compteurs : le graphe est le même à gauche et à droite. En ReAct, la boucle tourne autant de fois que le modèle veut observer ; en code mode, un seul passage dans <code>outils</code> peut faire plusieurs appels MCP.</p>
+<div class="question"><b>Question.</b> Au tour 2, l'agent ReAct demande <code>decrire_pod</code> et <code>logs_pod</code> ensemble. Combien de passages dans le nœud <code>outils</code> ? Et quel nœud prend le plus de temps ?</div>
+<details class="reponse"><summary>Réponse</summary><p>Un seul passage : <code>ToolNode</code> exécute tous les appels d'une même réponse, puis renvoie tous les résultats. Regrouper les appels économise donc des tours. Le temps est presque entièrement dans <code>modele</code> : un appel MCP est en général bien plus rapide qu'une réponse du modèle, surtout sans GPU, et le modèle relit à chaque tour une conversation plus longue. Réduire le nombre de tours est le meilleur moyen d'accélérer un agent.</p></details>
+
+<label class="etape"><input type="checkbox"><span>8.5.7 Vérifier l'isolation</span></label>
 <div class="bloc"><pre><code># 1. pas de jeton Kubernetes dans le pod
 kubectl -n agent-ia exec deploy/enqueteur -- ls /var/run/secrets/kubernetes.io      # No such file or directory
 
@@ -539,7 +555,7 @@ cd ~/TP2-agent-ia-mcp && python -m corrections.validation --namespace demo --pod
 <li>La sortie des commandes <code>kubectl auth can-i</code> de la partie 6.</li>
 <li>Les captures des trois chemins d'un outil d'écriture (appliqué, refusé par vous, refusé par les garde-fous).</li>
 <li>Le journal des deux enquêtes de la partie 7 (sans puis avec souvenir) et le tableau v1 / plan / plan + mémoire.</li>
-<li>Partie 8 : le tableau ReAct / code mode, une capture de la page Enquête MCP et la sortie des trois vérifications d'isolation (8.5.6).</li>
+<li>Partie 8 : le tableau ReAct / code mode, une capture de la page Enquête MCP et la sortie des trois vérifications d'isolation (8.5.7).</li>
 <li>Vos réponses aux questions des parties 0, 3, 5, 6, 7 et 8.</li>
 </ul>
 <p class="signature">Khlifi Houcem — Lead DevSecOps &amp; Cloud</p>
