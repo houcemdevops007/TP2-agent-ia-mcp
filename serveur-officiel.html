@@ -232,8 +232,8 @@ kubectl -n agent-ia set image deploy/agent-ia agent=$IMAGE
 kubectl -n agent-ia rollout status deploy/agent-ia</code></pre></div></div>
 <label class="etape"><input type="checkbox"><span>Brancher l'agent</span></label>
 <ol>
-<li>Console, page <b>Paramètres</b>, préréglage <b>OpenAI</b> : adresse <code>https://api.openai.com</code> (sans <code>/v1</code>, l'agent l'ajoute). Collez la clé, <b>Tester la connexion</b>, <b>Enregistrer</b>.</li>
-<li>Page <b>Agent et prompt</b>, modèle : <code>gpt-5.4-mini</code>, <b>Enregistrer</b>. Oublier cette étape laisse <code>qwen2.5:7b</code>, qu'OpenAI ne connaît pas : erreur 404.</li>
+<li>Console, page <b>Paramètres</b>, préréglage <b>OpenAI</b> : adresse <code>https://api.openai.com</code> (sans <code>/v1</code>, l'agent l'ajoute). Collez la clé : la liste <b>Modèle</b> se remplit avec les modèles de votre projet.</li>
+<li>Choisissez <code>gpt-5.4-mini</code>, puis <b>Enregistrer les paramètres</b>. (Console 2.0 : le modèle se choisit encore dans <b>Agent et prompt</b> ; l'oublier laisse <code>qwen2.5:7b</code>, qu'OpenAI ne connaît pas : erreur 404.)</li>
 <li>Attendez que la synchronisation affiche « à jour ».</li>
 </ol>
 <p>La clé est rangée dans le Secret <code>agent-ia-secrets</code>. Le serveur MCP, lui, ne la connaît pas et n'en a pas besoin : c'est l'agent qui parle à OpenAI.</p>
@@ -301,8 +301,7 @@ python serveur-officiel/verifier.py                                         # De
 <label class="etape"><input type="checkbox"><span>Remettre l'agent sur Ollama et sur le serveur maison</span></label>
 <ol>
 <li><b>Intégrations</b>, adresse MCP : <code>http://mcp-k8s.agent-ia.svc:8080/mcp</code>.</li>
-<li><b>Paramètres</b>, préréglage Ollama du lab ; effacez la clé enregistrée.</li>
-<li><b>Agent et prompt</b>, modèle : <code>qwen2.5:7b</code>.</li>
+<li><b>Paramètres</b>, préréglage Ollama du lab, modèle <code>qwen2.5:7b</code>, cochez « Effacer la clé enregistrée », enregistrez.</li>
 <li>Chez OpenAI, <b>révoquez la clé</b> du TP.</li>
 </ol>
 <label class="etape"><input type="checkbox"><span>Nettoyer le cluster</span></label>
@@ -320,7 +319,7 @@ kubectl get clusterrolebinding | grep mcp-officiel || echo "plus aucun droit"</c
 <tr><td><code>verifier.py</code> : <code>Connection refused</code></td><td>Le port-forward s'est arrêté avec l'ancien pod</td><td>Le relancer après chaque <code>niveau.sh</code></td></tr>
 <tr><td>Carte MCP « injoignable » dans la console</td><td>Adresse sans <code>/mcp</code>, ou labels des pods différents de la NetworkPolicy</td><td><code>kubectl -n agent-ia get pods --show-labels</code> : <code>app=agent-ia</code> et <code>app=agent-ia-console</code></td></tr>
 <tr><td>Erreur <b>401</b></td><td>Clé fausse, révoquée ou mal collée</td><td>Refaire le test <code>curl</code> de la partie 5</td></tr>
-<tr><td>Erreur <b>404</b> sur le modèle</td><td>Modèle resté sur <code>qwen2.5:7b</code>, ou non autorisé dans le projet</td><td>Page <b>Agent et prompt</b></td></tr>
+<tr><td>Erreur <b>404</b> sur le modèle</td><td>Modèle resté sur <code>qwen2.5:7b</code>, ou non autorisé dans le projet</td><td>Page <b>Paramètres</b>, liste <b>Modèle</b></td></tr>
 <tr><td>Erreur <b>429</b></td><td>Crédit épuisé ou limite de débit</td><td>Page de facturation et limites du projet</td></tr>
 <tr><td>Erreur <b>400</b>, <code>Function tools with reasoning_effort are not supported</code> ou <code>temperature does not support</code></td><td>Modèle GPT-6 avec l'agent 2.0</td><td>Agent 2.1, ou <code>gpt-5.4-mini</code></td></tr>
 <tr><td>Le modèle demande un objet et reçoit <code>forbidden</code></td><td>Type absent du ClusterRole : la protection fonctionne</td><td>N'ajouter le type que s'il est utile et sans données sensibles</td></tr>
