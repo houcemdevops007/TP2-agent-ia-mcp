@@ -7,7 +7,8 @@ git clone https://github.com/houcemdevops007/TP2-agent-ia-mcp.git
 cd TP2-agent-ia-mcp
 ```
 
-Le TP commence par la mise à jour de l'agent et de la console (images `agent-ia:2.0` et `agent-ia-console:2.0`,
+Le TP commence par un volume persistant pour l'historique des incidents, puis par la mise à jour de l'agent et de la
+console (images `agent-ia:2.0` et `agent-ia-console:2.0`,
 construites depuis le dépôt du TP1) ; le serveur MCP vient ensuite.
 
 Prérequis : le TP1 déployé sur le cluster, parties 0 à 6 et 9 (la console)
