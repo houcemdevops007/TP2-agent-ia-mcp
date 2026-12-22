@@ -7,7 +7,10 @@ git clone https://github.com/houcemdevops007/TP2-agent-ia-mcp.git
 cd TP2-agent-ia-mcp
 ```
 
-Prérequis : le TP1 déployé sur le cluster, au moins les parties 0 à 6
+Le TP commence par la mise à jour de l'agent et de la console (images `agent-ia:2.0` et `agent-ia-console:2.0`,
+construites depuis le dépôt du TP1) ; le serveur MCP vient ensuite.
+
+Prérequis : le TP1 déployé sur le cluster, parties 0 à 6 et 9 (la console)
 ([TP1-agent-k8s-incidents](https://github.com/houcemdevops007/TP1-agent-k8s-incidents)) : Prometheus,
 Alertmanager, Mailpit, l'agent et le namespace `agent-ia`, le secret `harbor`, Ollama sur le lab.
 
