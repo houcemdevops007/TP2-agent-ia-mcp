@@ -53,6 +53,12 @@ def test_noter():
         assert harnais.noter(attendu, {**r, "parametres": {"memoire": m}})["valeur"] is False
 
 
+def test_avec_les_runbooks_la_regle_de_l_equipe_prime():
+    attendu = {"cause": ["x"], "outils": [], "action": ["augmenter_memoire"], "valeur": "80-96", "valeur_rag": "128-128"}
+    r = {"cause": "x", "explication": "", "action": "augmenter_memoire", "parametres": {"memoire": "128Mi"}, "outils": []}
+    assert harnais.noter(attendu, r)["valeur"] is False and harnais.noter(attendu, r, avec_rag=True)["valeur"] is True
+
+
 def test_jeu_d_essai_coherent():
     """Les outils cités dans pannes.yaml existent dans le serveur, et chaque preuve attendue a une réponse enregistrée."""
     outils = (RACINE / "serveur/serveur.py").read_text()

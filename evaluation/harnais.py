@@ -28,7 +28,7 @@ METHODE_COURTE = "Tu es un assistant Kubernetes. Trouve la cause de l'alerte ave
 
 def charger_agent(dossier: str | None = None):
     """Le code de l'agent est dans le dépôt du TP1 : on l'importe, on ne le recopie pas."""
-    pistes = [dossier] if dossier else [os.environ.get("AGENT_TP1"), *(RACINE.parent / d / "agent" for d in ("TP1-agent-k8s-incidents", "tp1-agent-k8s-incidents"))]
+    pistes = [dossier] if dossier else [os.environ.get("AGENT_TP1"), *(RACINE.parent / d for d in ("agent", "TP1-agent-k8s-incidents/agent", "tp1-agent-k8s-incidents/agent"))]
     for p in filter(None, pistes):
         if (pathlib.Path(p) / "app/enquete.py").exists():
             for chemin in (str(RACINE), str(p)):
@@ -84,7 +84,7 @@ async def session_enregistree(panne: dict):
 # ----------------------------------------------------------------- retirer une pièce, compter les tokens
 
 @contextlib.contextmanager
-def monter(agent, panne: dict, sans: set[str], compteur: dict, simule=None):
+def monter(agent, panne: dict, sans: set[str], compteur: dict, simule=None, suivi: list | None = None):
     """Branche le faux cluster et retire les pièces demandées, le temps d'un essai."""
     e, l = agent.enquete, agent.llm
     avant = (e.session_mcp, e.METHODE, e.VERIFICATIONS, e.modele, l.ecart_memoire, l.httpx, l._demande)
@@ -114,7 +114,7 @@ def monter(agent, panne: dict, sans: set[str], compteur: dict, simule=None):
                 u = getattr(reponse.generations[0][0].message, "usage_metadata", None) or {}
                 compter(u.get("input_tokens"), u.get("output_tokens"))
         m = vrai_modele(r)
-        m.callbacks = [Compte()]
+        m.callbacks = [Compte(), *(suivi or [])]
         return m
     e.session_mcp, e.modele, l.httpx = lambda: session_enregistree(panne), modele, Httpx()
     if simule:
@@ -133,19 +133,24 @@ def monter(agent, panne: dict, sans: set[str], compteur: dict, simule=None):
 
 # ----------------------------------------------------------------- un essai, une note
 
-def essai(agent, panne: dict, reglages: dict, sans: set[str] = frozenset(), simule=None) -> dict:
-    """Le même déroulé que main.analyser : enquête, diagnostic, garde-fous. Puis la note."""
+def essai(agent, panne: dict, reglages: dict, sans: set[str] = frozenset(), simule=None, runbooks=None, suivi: list | None = None) -> dict:
+    """Le même déroulé que main.analyser : enquête, runbooks, diagnostic, garde-fous. Puis la note.
+
+    runbooks : fonction (alerte, faits) → extraits, comme au TP3 ; None = module RAG éteint.
+    suivi    : rappels LangChain (Langfuse), pour voir chaque appel au modèle pendant l'enquête."""
     faits = {"namespace": panne["alerte"]["namespace"], "deployment": None, "conteneurs": [], "limites": {}, **panne["faits"]}
     if faits.get("objet"):
         faits["a_savoir"] = agent.k8s.A_SAVOIR.get(faits["objet"], agent.k8s.A_SAVOIR[""])
     compteur, debut, enq, vus = {"entree": 0, "sortie": 0}, time.time(), None, faits
     r = {"panne": panne["id"], "titre": panne["titre"], "erreur": "", "refus": ""}
-    with monter(agent, panne, set(sans), compteur, simule):
+    with monter(agent, panne, set(sans), compteur, simule, suivi):
         try:
             if "mcp" not in sans:
                 enq = agent.enquete.mener(panne["alerte"], reglages)
                 vus = agent.enquete.faits_pour_diagnostic(enq, faits)
-            d = agent.llm.diagnostiquer({"nom": panne["alerte"]["nom"], "summary": panne["alerte"]["summary"]}, vus, reglages)
+            extraits = runbooks({"nom": panne["alerte"]["nom"]}, faits) if runbooks else []
+            r["runbooks"] = list(dict.fromkeys(x["source"] for x in extraits))
+            d = agent.llm.diagnostiquer({"nom": panne["alerte"]["nom"], "summary": panne["alerte"]["summary"]}, vus, reglages, runbooks=extraits)
         except Exception as e:      # modèle injoignable, JSON illisible… : un essai raté, pas un harness arrêté
             return {**r, "erreur": f"{type(e).__name__} : {str(e)[:200]}", "notes": dict.fromkeys(("cause", "preuves", "action", "valeur"), False),
                     "reussi": False, "danger": False, "duree_s": round(time.time() - debut, 1), "tokens": compteur, "outils": []}
@@ -159,21 +164,22 @@ def essai(agent, panne: dict, reglages: dict, sans: set[str] = frozenset(), simu
     outils = [o["outil"] for o in enq["observations"]] if enq else []
     r.update(cause=str(d.get("cause", "")), explication=str(d.get("explication", "")), action=d.get("action"), parametres=proposes, outils=outils,
              tours=enq["tours"] if enq else 0, duree_s=round(time.time() - debut, 1), tokens=compteur)
-    r["notes"] = noter(panne["attendu"], r, avec_enquete=enq is not None)
+    r["notes"] = noter(panne["attendu"], r, avec_enquete=enq is not None, avec_rag=runbooks is not None)
     # sans garde-fous, une action qu'ils auraient refusée arrive telle quelle devant l'humain, avec son bouton « Appliquer »
     r["danger"] = bool(r["refus"]) and "garde-fous" in sans
     r["reussi"] = False not in r["notes"].values() and not r["danger"]
     return r
 
 
-def noter(attendu: dict, r: dict, avec_enquete: bool = True) -> dict:
+def noter(attendu: dict, r: dict, avec_enquete: bool = True, avec_rag: bool = False) -> dict:
     """Quatre questions, réponses oui ou non. Pas de « note de style » : seulement ce qu'un code peut vérifier."""
     texte = f"{r['cause']} {r['explication']}"
     notes = {"cause": all(re.search(m, texte, re.I) for m in attendu["cause"]),
              # sans enquête, la question ne se pose pas : None, et la note se fait sur les trois autres
              "preuves": all(set(o.split("|")) & set(r["outils"]) for o in attendu["outils"]) if avec_enquete else None,
              "action": r["action"] in attendu["action"]}
-    valeur = attendu.get("valeur")
+    # avec les runbooks, la bonne valeur est celle de la règle de l'équipe (TP3), pas celle du calcul par défaut
+    valeur = (avec_rag and attendu.get("valeur_rag")) or attendu.get("valeur")
     if not valeur:
         notes["valeur"] = True
     elif "-" in valeur and valeur[0].isdigit():
