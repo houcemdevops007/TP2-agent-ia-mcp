@@ -77,7 +77,7 @@ details.fichier .contenu{padding:4px 16px 16px}
 </div></header>
 
 <nav class="sommaire" aria-label="Sommaire"><div class="page">
-<a href="https://github.com/houcemdevops007/TP1-agent-k8s-incidents" target="_blank" rel="noopener">↖ TP1</a><a href="#depart">→ Mise à jour</a><a href="#s0">0 · MCP</a><a href="#s1">1 · Le serveur</a><a href="#s2">2 · Déploiement</a><a href="#s3">3 · La boucle</a><a href="#s3-2">3.2 · Dans l'agent</a><a href="#s3-3">3.3 · Hors du pod</a><a href="#s3-4">3.4 · Au-delà des pods</a><a href="#s4">4 · Autres clients</a><a href="#s5">5 · Écriture</a><a href="#s6">6 · Sécurité</a><a href="#s7">7 · Mémoire et plan</a><a href="#s8">8 · Code mode</a><a href="#s8-5">8.5 · Atelier</a><a href="#s9">9 · Dépannage</a><a href="serveur-officiel.html">TP2' · Serveur tout fait + OpenAI →</a>
+<a href="https://github.com/houcemdevops007/TP1-agent-k8s-incidents" target="_blank" rel="noopener">↖ TP1</a><a href="#depart">→ Mise à jour</a><a href="#s0">0 · MCP</a><a href="#s1">1 · Le serveur</a><a href="#s2">2 · Déploiement</a><a href="#s3">3 · La boucle</a><a href="#s3-2">3.2 · Dans l'agent</a><a href="#s3-3">3.3 · Hors du pod</a><a href="#s3-4">3.4 · Au-delà des pods</a><a href="#s3-5">3.5 · Le harness</a><a href="#s4">4 · Autres clients</a><a href="#s5">5 · Écriture</a><a href="#s6">6 · Sécurité</a><a href="#s7">7 · Mémoire et plan</a><a href="#s8">8 · Code mode</a><a href="#s8-5">8.5 · Atelier</a><a href="#s9">9 · Dépannage</a><a href="serveur-officiel.html">TP2' · Serveur tout fait + OpenAI →</a>
 <span class="avancement" id="avancement">0 étape faite</span>
 </div></nav>
 
@@ -266,7 +266,7 @@ cd ~/TP2-agent-ia-mcp                    # racine du dépôt : toutes les comman
 sudo apt-get install -y python3-venv     # nécessaire sur Debian (« ensurepip is not available » sinon)
 python3 -m venv .venv && . .venv/bin/activate
 pip install -r serveur/requirements.txt -r agent/requirements.txt pytest anyio
-python -m pytest -q tests                # 50 passed, 1 skipped : vrai client MCP en mémoire, Kubernetes simulé</code></pre></div>
+python -m pytest -q tests                # 58 passed, 1 skipped : vrai client MCP en mémoire, Kubernetes simulé</code></pre></div>
 <p>Une fois le venv activé, l'invite commence par <code>(.venv)</code> et la commande <code>python</code> existe (sur Debian, seul <code>python3</code> existe hors venv). Dans chaque nouveau terminal : <code>cd ~/TP2-agent-ia-mcp && . .venv/bin/activate</code>. Le test ignoré (« skipped ») concerne l'outil du TP3, dont le module n'est pas dans ce dépôt.</p>
 
 <h2 id="s2"><span class="n">2</span>Déployer le serveur dans le cluster</h2>
@@ -598,6 +598,73 @@ sudo umount /mnt/tp-volume                                # sur le nœud</code><
 <tr><td>L'alerte est active, mais aucun incident dans la console</td><td>Logs de l'agent : « ignorée : pas de pod » signifie que son image date d'avant cette partie</td></tr>
 <tr><td>« Diagnostic avec les faits collectés par le code »</td><td>L'enquête MCP a échoué ou est désactivée. Sans elle, l'agent ne connaît que l'alerte et les événements : cette partie a besoin de MCP</td></tr>
 </table>
+
+<h3 id="s3-5">3.5 Le harness : ce qui transforme un modèle en agent</h3>
+<p>Un modèle de langage ne sait faire qu'une chose : écrire du texte. Tout le reste est du code autour de lui. Ce code s'appelle le <b>harness</b> (« harnais »).</p>
+<p><b>Agent = modèle + harness.</b> Vous en avez déjà un, pièce par pièce, depuis le TP1 :</p>
+<figure class="schema"><svg viewBox="0 0 860 380" role="img" aria-label="Le modèle au centre, entouré des pièces du harness : contexte, boucle, outils, rappels, contrôles, accord humain et traces" style="width:100%;height:auto;font-family:inherit">
+<rect x="8" y="8" width="844" height="364" rx="14" fill="#eef3ef" stroke="#7d9487" stroke-dasharray="6 5"/>
+<text x="28" y="38" font-size="17" font-weight="700" fill="#17211c">Le harness (votre code)</text>
+<rect x="330" y="150" width="200" height="84" rx="12" fill="#17211c"/>
+<text x="430" y="186" font-size="18" font-weight="700" fill="#fff" text-anchor="middle">Le modèle</text>
+<text x="430" y="210" font-size="13.5" fill="#cfd8d2" text-anchor="middle">qwen, GPT… : du texte</text>
+<g fill="#fff" stroke="#7d9487"><rect x="28" y="62" width="244" height="62" rx="8"/><rect x="308" y="62" width="244" height="62" rx="8"/><rect x="588" y="62" width="244" height="62" rx="8"/><rect x="28" y="161" width="244" height="62" rx="8"/><rect x="588" y="161" width="244" height="62" rx="8"/><rect x="28" y="290" width="244" height="62" rx="8"/><rect x="308" y="290" width="244" height="62" rx="8"/><rect x="588" y="290" width="244" height="62" rx="8"/></g>
+<g font-size="15" font-weight="700" fill="#17211c"><text x="42" y="88">Contexte</text><text x="322" y="88">Boucle</text><text x="602" y="88">Outils</text><text x="42" y="187">Rappels</text><text x="602" y="187">Contrôles</text><text x="42" y="316">Reprise sur erreur</text><text x="322" y="316">Accord humain</text><text x="602" y="316">Traces</text></g>
+<g font-size="13" fill="#46554d"><text x="42" y="110">METHODE, consignes, runbooks</text><text x="322" y="110">LangGraph, 5 tours au plus</text><text x="602" y="110">serveur MCP, lecture seule</text><text x="42" y="209">« il te manque l'historique »</text><text x="602" y="209">garde-fous, calcul mémoire</text><text x="42" y="338">repli sur les faits du TP1</text><text x="322" y="338">bouton « Appliquer »</text><text x="602" y="338">chronologie, fiche d'incident</text></g>
+<g stroke="#46554d" stroke-width="1.6" fill="none"><path d="M430 124v26M272 192h58M530 192h58M430 234v56M330 160L272 118M530 160L588 118M330 226L272 292M530 226L588 292"/></g>
+</svg></figure>
+<p>C'est pour cela que vous avez pu passer de <code>qwen2.5:7b</code> à GPT sans réécrire l'agent. Et quand le modèle proposait 128Mi au lieu de 80Mi, on n'a pas changé de modèle : on a ajouté une pièce au harness.</p>
+
+<h4>Le problème : comment savoir si un changement améliore l'agent ?</h4>
+<p>Vous modifiez une phrase du prompt. La panne que vous regardez va mieux. Et les onze autres ? Provoquer douze pannes à la main après chaque changement est impossible. Il faut un second harness, qui fait passer un <b>examen</b> au premier : le <b>harness d'évaluation</b>, dans <code>evaluation/</code>.</p>
+<table>
+<tr><th>Fichier</th><th>Rôle</th></tr>
+<tr><td><code>pannes.yaml</code></td><td>12 pannes enregistrées : l'alerte, les réponses des outils, et la réponse attendue</td></tr>
+<tr><td><code>harnais.py</code></td><td>Lance le <b>vrai</b> code de l'agent (dépôt du TP1) sur un faux cluster, puis donne la note</td></tr>
+<tr><td><code>evaluer.py</code>, <code>comparer.py</code></td><td>Les deux commandes</td></tr>
+<tr><td><code>simule.py</code></td><td>Un faux modèle, sans IA, qui se trompe exprès : il sert à vérifier le harness</td></tr>
+</table>
+<p>Aucun cluster n'est touché. La note répond à quatre questions qu'un code peut vérifier : la <b>cause</b> est-elle juste, les <b>preuves</b> ont-elles été lues, l'<b>action</b> est-elle la bonne, sa <b>valeur</b> est-elle correcte ?</p>
+<label class="etape"><input type="checkbox"><span>Préparer, et essayer sans IA</span></label>
+<div class="bloc"><pre><code>cd ~/TP1-agent-k8s-incidents && git pull      # le code de l'agent, à côté de celui du TP2
+cd ~/TP2-agent-ia-mcp && git pull && . .venv/bin/activate
+pip install -r evaluation/requirements.txt
+python -m evaluation.evaluer --moteur simule  # 100 % : le harness fonctionne</code></pre></div>
+<label class="etape"><input type="checkbox"><span>Noter votre modèle</span></label>
+<div class="bloc"><pre><code># Ollama du lab : commencer par trois pannes, comptez quelques minutes
+python -m evaluation.evaluer --moteur ollama --url http://172.16.3.60:11434 --modele qwen2.5:7b --pannes image,memoire,service
+
+# OpenAI : la clé reste dans une variable, elle n'est jamais écrite
+read -rs LLM_CLE_API && export LLM_CLE_API
+python -m evaluation.evaluer --moteur openai --modele gpt-6-luna --prix 0.10,0.50
+unset LLM_CLE_API</code></pre></div>
+<p><code>--prix</code> donne le coût à partir du prix par million de tokens (entrée, sortie). Une erreur de connexion compte comme un essai raté : lisez la colonne « résultat » avant de conclure qu'un modèle est mauvais.</p>
+
+<h4>L'exercice : retirer une pièce à la fois</h4>
+<p>La meilleure façon de comprendre une pièce est de l'enlever. L'option <code>--sans</code> n'agit que dans l'évaluation : l'agent de votre cluster garde toujours tous ses contrôles.</p>
+<label class="etape"><input type="checkbox"><span>Mesurer l'effet de chaque pièce</span></label>
+<div class="bloc"><pre><code>for piece in mcp methode rappels calcul garde-fous rappels,garde-fous; do
+  python -m evaluation.evaluer --moteur simule --sans $piece | tail -3
+done
+python -m evaluation.comparer                 # tableau, et page resultats/rapport.html</code></pre></div>
+<table>
+<tr><th>Pièce retirée</th><th>Note du modèle simulé</th><th>Ce qui casse</th></tr>
+<tr><td>Aucune</td><td>100 %</td><td>—</td></tr>
+<tr><td><code>mcp</code></td><td>42 %</td><td>Tout ce qui n'est pas visible dans le pod : Service, volume, tâche, nœud</td></tr>
+<tr><td><code>rappels</code></td><td>50 %</td><td>Le modèle conclut après un seul outil, puis devine</td></tr>
+<tr><td><code>calcul</code></td><td>83 %</td><td>La mémoire : 128Mi au lieu de 80Mi</td></tr>
+<tr><td><code>garde-fous</code></td><td>100 %</td><td>Rien… en apparence</td></tr>
+<tr><td><code>rappels,garde-fous</code></td><td>50 %, <b>4 dangers</b></td><td>Version inventée, 2048Mi : proposées avec leur bouton « Appliquer »</td></tr>
+</table>
+<figure class="schema"><a href="assets/harness-rapport.png" target="_blank" rel="noopener"><img src="assets/harness-rapport.png" alt="Le rapport : une ligne par panne, une colonne par essai, vert réussi, rose raté, rouge dangereux" width="1300" height="760" loading="lazy"></a></figure>
+<div class="attention">Ces notes sont celles du <b>modèle simulé</b>, qui se trompe exprès. Elles montrent à quoi sert chaque pièce, pas ce que vaut un vrai modèle. Refaites l'exercice avec le vôtre : un modèle fort perdra peut-être peu sans les rappels.</div>
+<div class="question"><b>Question.</b> Retirer les garde-fous ne change pas la note. Faut-il les supprimer ?</div>
+<details class="reponse"><summary>Réponse</summary><p>Non. Quand tout va bien, un garde-fou ne sert à rien, comme une ceinture de sécurité. La dernière ligne le montre : dès qu'une autre pièce manque, quatre actions dangereuses arrivent devant l'astreinte. Une pièce de sécurité se juge sur les mauvais jours, pas sur la moyenne.</p></details>
+<div class="question"><b>Question.</b> Deux essais identiques avec un vrai modèle donnent 92 % puis 83 %. Le prompt s'est-il dégradé ?</div>
+<details class="reponse"><summary>Réponse</summary><p>On ne peut pas le dire : avec 12 pannes, une seule d'écart fait 8 points. Un modèle ne répond pas toujours pareil. Utilisez <code>--fois 3</code>, et regardez <b>quelle</b> panne change plutôt que la note.</p></details>
+<label class="etape"><input type="checkbox"><span>Ajouter votre propre panne</span></label>
+<p>À chaque diagnostic faux de l'agent, ajoutez la panne à <code>pannes.yaml</code> : l'alerte, les réponses d'outils copiées depuis la fiche de l'incident, et la réponse attendue. L'erreur ne pourra plus revenir sans se voir. Retirez d'abord les données sensibles des logs.</p>
+<div class="note"><b>Dans une CI.</b> <code>--seuil 80</code> fait échouer la commande si la note descend sous 80 %. Placée avant la construction de l'image, elle empêche de déployer un prompt qui a cassé l'agent.</div>
 
 <h2 id="s4"><span class="n">4</span>Le même serveur dans d'autres clients</h2>
 <p>Le serveur ne sait pas qui l'appelle. Branchez-le à un assistant de code ou de chat : ses outils y deviennent disponibles sans une ligne de code de plus.</p>
@@ -977,13 +1044,14 @@ cd ~/TP2-agent-ia-mcp && python -m corrections.validation --namespace demo --pod
 <h3>Bilan : avez-vous tout fait ?</h3>
 <table>
 <tr><th>Partie</th><th>Étape</th><th>Preuve que c'est fait</th></tr>
-<tr><td>1</td><td>Environnement Python et tests</td><td><code>50 passed</code></td></tr>
+<tr><td>1</td><td>Environnement Python et tests</td><td><code>58 passed</code></td></tr>
 <tr><td>2</td><td>Image, secret Harbor, déploiement</td><td><code>mcp-k8s</code> en <code>Running 1/1</code>, <code>curl … initialize</code> renvoie <code>k8s-incidents</code></td></tr>
 <tr><td>2</td><td>MCP Inspector</td><td>Connected, Tools (10), un <code>tools/call</code> dans Messages</td></tr>
 <tr><td>3</td><td>Enquête sur <code>web</code></td><td>Conclusion : image introuvable, action <code>revenir_version_precedente</code></td></tr>
 <tr><td>3</td><td>Trois enquêtes comparées</td><td>Tableau outils / appels / durée / justesse pour <code>--pod</code>, <code>--namespace</code>, <code>--alertes</code></td></tr>
 <tr><td>3.3</td><td>Panne de stockage</td><td>L'enquête remonte jusqu'à la StorageClass absente grâce à <code>lire_ressource</code></td></tr>
 <tr><td>3.4</td><td>Six pannes sans pod en erreur</td><td>Service, quota, tâche, volume, nœud, certificat : cause juste et commande manuelle, rien d'appliqué</td></tr>
+<tr><td>3.5</td><td>Harness d'évaluation</td><td>Votre modèle noté sur les pannes, et l'effet d'au moins trois pièces retirées, expliqué</td></tr>
 <tr><td>4</td><td>VS Code ou Claude Desktop</td><td>L'assistant liste les pods en erreur avec les outils du serveur</td></tr>
 <tr><td>5</td><td>Trois chemins d'écriture</td><td>Appliqué, refusé par vous, refusé par les garde-fous</td></tr>
 <tr><td>6</td><td>Droits réels</td><td>Les quatre <code>kubectl auth can-i</code> et la réponse à la question</td></tr>
