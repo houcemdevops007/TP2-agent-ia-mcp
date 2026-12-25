@@ -1,3 +1,5 @@
 # En plus de serveur/ et agent/ : le moteur OpenAI, comme dans l image de l agent (TP1)
 langchain-openai==1.8.11
 PyYAML>=6
+# compté par le code de l agent depuis le TP7
+prometheus-client==0.27.0
