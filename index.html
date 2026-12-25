@@ -528,6 +528,7 @@ sed -e "s#IMAGE_MCP#$IMAGE_MCP#" -e "s#IP_DU_NOEUD#$IP_NOEUD#" manifests/serveur
 kubectl apply -f manifests/objets/regles.yaml -f manifests/objets/sondes.yaml
 kubectl -n monitoring rollout status deploy/blackbox</code></pre></div>
 <p>La sonde <b>blackbox</b> appelle vos Services comme le ferait un client. C'est la seule façon de voir une panne quand tous les pods vont bien. Les 8 nouvelles règles apparaissent dans Prometheus, menu <b>Alerts</b>, au bout d'une minute.</p>
+<div class="note"><b>Depuis la console.</b> La page <b>Démo : pannes</b> a un bouton <b>Casser</b> et un bouton <b>Réparer</b> pour ces pannes, sauf le volume plein, qui demande un disque sur le nœud. Donnez-lui d'abord les droits : <code>kubectl apply -f ~/TP1-agent-k8s-incidents/manifests/08-console-pannes.yaml</code>. Le nettoyage plus bas supprime le namespace <code>demo-quota</code> : relancez alors cette commande.</div>
 <div class="note">Provoquez les pannes <b>une par une</b>, et réparez avant de passer à la suivante : vous lirez mieux chaque enquête, et le modèle n'aura qu'une panne à traiter.</div>
 
 <h4>Panne 1 — Réseau : tout va bien, mais le site ne répond plus</h4>
